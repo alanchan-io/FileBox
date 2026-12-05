@@ -23,6 +23,7 @@ public partial class App : System.Windows.Application
     private TransferJournalStore? _journalStore;
     private TransferRecoveryService? _recoveryService;
     private SendToShortcutService? _sendToShortcutService;
+    private SendToFirstRunPromptService? _sendToFirstRunPromptService;
     private bool _exiting;
     private int _fatalDialogShown;
     private CommandLineLaunchRequest _launchRequest = CommandLineLaunchRequest.Empty;
@@ -98,7 +99,7 @@ public partial class App : System.Windows.Application
             await CheckStartupRecoveryAsync();
             if (!_launchRequest.HasPaths)
             {
-                await PromptForSendToOnceAsync();
+                PromptForSendToOnce();
             }
         }
         catch (Exception ex)
@@ -198,6 +199,11 @@ public partial class App : System.Windows.Application
         _journalStore = new TransferJournalStore();
         _recoveryService = new TransferRecoveryService(_journalStore);
         _sendToShortcutService = new SendToShortcutService();
+        _sendToFirstRunPromptService = new SendToFirstRunPromptService(
+            _settings,
+            _sendToShortcutService,
+            new UserDialogService(),
+            _log);
         var transferService = new TransferService(
             new ShellFileTransferOperation(),
             _log,
@@ -525,64 +531,34 @@ public partial class App : System.Windows.Application
         }
     }
 
-    private async Task PromptForSendToOnceAsync()
+    private void PromptForSendToOnce()
     {
-        if (_settings is null ||
-            _sendToShortcutService is null ||
+        if (_sendToFirstRunPromptService is null ||
             _exiting)
         {
             return;
         }
 
-        var current = _settings.Current;
-        var installed = _sendToShortcutService.IsInstalled();
-        if (current.SendToPromptShown)
+        var result = _sendToFirstRunPromptService.PromptIfNeeded(
+            _shelfWindow);
+
+        if (result.InstallError is not null)
         {
-            _tray?.UpdateSendToState(installed);
-            return;
+            _log?.Error("首次安裝 SendTo 捷徑", result.InstallError);
+            System.Windows.MessageBox.Show(
+                "無法安裝「傳送到 FileBox」右鍵選單。你稍後可由托盤選單重試。",
+                "FileBox",
+                System.Windows.MessageBoxButton.OK,
+                System.Windows.MessageBoxImage.Error);
         }
 
-        if (!installed)
+        if (result.PromptWasShown && result.IsInstalled)
         {
-            var result = System.Windows.MessageBox.Show(
-                _shelfWindow?.IsVisible == true ? _shelfWindow : null,
-                "要在檔案總管的「傳送到」選單加入 FileBox 嗎？\n\n" +
-                "安裝後可選取檔案，按右鍵 → 傳送到 → FileBox。",
-                "FileBox 右鍵選單",
-                System.Windows.MessageBoxButton.YesNo,
-                System.Windows.MessageBoxImage.Question,
-                System.Windows.MessageBoxResult.Yes);
-            if (result == System.Windows.MessageBoxResult.Yes)
-            {
-                try
-                {
-                    _sendToShortcutService.Install();
-                    _tray?.UpdateSendToState(true);
-                    _shelfViewModel?.ReportStatus(
-                        "已安裝「傳送到 FileBox」右鍵選單。");
-                }
-                catch (Exception ex)
-                {
-                    _log?.Error("首次安裝 SendTo 捷徑", ex);
-                    System.Windows.MessageBox.Show(
-                        "無法安裝「傳送到 FileBox」右鍵選單。你稍後可由托盤選單重試。",
-                        "FileBox",
-                        System.Windows.MessageBoxButton.OK,
-                        System.Windows.MessageBoxImage.Error);
-                }
-            }
+            _shelfViewModel?.ReportStatus(
+                "已安裝「傳送到 FileBox」右鍵選單。");
         }
 
-        try
-        {
-            _settings.Update(settings => settings.SendToPromptShown = true);
-        }
-        catch (Exception ex)
-        {
-            _log?.Error("儲存 SendTo 首次提示狀態", ex);
-        }
-
-        _tray?.UpdateSendToState(_sendToShortcutService.IsInstalled());
+        _tray?.UpdateSendToState(result.IsInstalled);
     }
 
     private void RemoveSendToShortcut()

@@ -36,9 +36,11 @@ dotnet test
 6. 使用「複製／移動」切換傳送模式：
    - 將項目拖到檔案總管；Windows 仍可用 `Ctrl`／`Shift` 臨時改變效果。
    - 或按下「送出」，傳送到目前檔案總管資料夾；找不到可用資料夾時會開啟資料夾選擇器。
-7. 同名項目會逐項詢問「覆寫／略過／取消」，不會靜默覆寫。
+7. 目的地列會顯示「自動偵測目前資料夾」、「本次」或「已鎖定」狀態。「變更」選單可跟隨目前資料夾、手動選擇一次，或明確勾選「保持鎖定」；手動選擇在成功送出後回到自動，鎖定則持續到選擇「跟隨目前資料夾」。
+8. 傳送結果區的「開啟目的地」只會開啟最近一次實際成功送達的資料夾；全部失敗、目的地已不存在或無法存取時不會啟用。
+9. 同名項目會逐項詢問「覆寫／略過／取消」，不會靜默覆寫。
 
-浮動架依目前監視器的實體工作區與 DPI 換算位置，支援 `DpiChanged` 與顯示設定變更，100%、125%、150% 縮放下會完整落在工作區內。
+浮動架依目前監視器的實體工作區與 DPI 換算位置，支援 `DpiChanged` 與顯示設定變更；100%、125%、150%、200% 與多螢幕配置由 placement matrix 覆蓋，實際 production 125% HWND 已量測在工作區內。
 
 托盤右鍵選單提供：
 
@@ -98,6 +100,7 @@ FileBox.exe --manifest "C:\selection.json"
 - 使用者選擇覆寫時，原本的同名目的地會先改名成暫時備份；傳送失敗時會嘗試還原。
 - 在移動舊目的地之前會先寫入 atomic transfer journal。程式若中斷，下次啟動會掃描 journal 所指資料夾中的 `.filebox-backup-*`、`.filebox-failed-*`、`.filebox-partial-*`，提供「還原備份」或「保留目前狀態」提示。
 - 傳送失敗或取消的項目保留在暫存架，並顯示逐項原因。
+- 手動選擇的目的地若不存在或無法存取，會顯示原因並要求重新選擇，不會靜默改送到其他資料夾。
 - 資料夾不能被移動或複製到自己的子資料夾。
 
 ## 資料位置
@@ -129,7 +132,7 @@ FileBox.exe --manifest "C:\selection.json"
 - 設定預設、損壞復原與 JSON 往返
 - 同名衝突、子資料夾阻擋與部分輸出隔離
 - WPF 視窗 XAML／繫結 smoke test
-- 100%／125%／150% DPI 定位回歸與實際 125% HWND 邊界量測
+- 100%／125%／150%／200% 與多螢幕 DPI 定位回歸，以及實際 125% HWND 邊界量測
 - Named Pipe 單一實例
 - `FileDrop` 與 `Preferred DropEffect` 資料契約
 - 無前景 Explorer 時的目的地選擇器 fallback
@@ -138,5 +141,7 @@ FileBox.exe --manifest "C:\selection.json"
 - Named Pipe `add` 轉發與舊 `show` 相容
 - SendTo 捷徑 target／arguments／working directory 與只刪除 FileBox 捷徑
 - 已移除 AutoShow／TriggerService 的回歸檢查
+- Auto／ManualOnce／Locked 目的地狀態、無效目的地與失敗／取消保留
+- 「開啟目的地」使用實際成功路徑、全部失敗與目的地刪除邊界
 - 真實 `IFileOperation` 檔案及資料夾複製／移動
 

@@ -81,6 +81,22 @@ public sealed class UiSmokeTests : IClassFixture<WpfUiTestHost>
                 Assert.True(shelf.Topmost);
                 Assert.False(shelf.ShowInTaskbar);
                 Assert.False(shelf.ShowActivated);
+                var destinationMenuButton =
+                    Assert.IsType<System.Windows.Controls.Button>(
+                        shelf.FindName("DestinationMenuButton"));
+                Assert.NotNull(destinationMenuButton.ContextMenu);
+                var destinationMenuHeaders = destinationMenuButton
+                    .ContextMenu.Items
+                    .OfType<System.Windows.Controls.MenuItem>()
+                    .Select(item => item.Header?.ToString())
+                    .ToArray();
+                Assert.Contains("跟隨目前資料夾", destinationMenuHeaders);
+                Assert.Contains("選擇資料夾…", destinationMenuHeaders);
+                Assert.Contains("保持鎖定", destinationMenuHeaders);
+                var openDestinationButton =
+                    Assert.IsType<System.Windows.Controls.Button>(
+                        shelf.FindName("OpenDestinationButton"));
+                Assert.Equal("開啟目的地", openDestinationButton.Content);
                 Assert.True(NativeMethods.GetWindowRect(shelfHandle, out var windowRect));
                 var monitor = NativeMethods.MonitorFromWindow(
                     shelfHandle,
@@ -204,6 +220,173 @@ public sealed class UiSmokeTests : IClassFixture<WpfUiTestHost>
         {
             _output.WriteLine($"collapsed actual: {collapsedMeasurement}");
         }
+    }
+
+    [Fact]
+    public void UserDialogService_UsesCorrectOverloadForNullAndVisibleOwner()
+    {
+        _host.Invoke(() =>
+        {
+            var backend = new RecordingUserDialogBackend();
+            var service = new UserDialogService(backend);
+
+            var unownedResult = service.Show(
+                owner: null,
+                "測試訊息",
+                "FileBox 測試",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information,
+                MessageBoxResult.OK);
+
+            Assert.Equal(MessageBoxResult.OK, unownedResult);
+            Assert.Equal(1, backend.UnownedCallCount);
+            Assert.Equal(0, backend.OwnedCallCount);
+
+            var owner = new Window
+            {
+                Width = 160,
+                Height = 100,
+                WindowStyle = WindowStyle.ToolWindow,
+                ShowInTaskbar = false,
+                Opacity = 0
+            };
+            try
+            {
+                owner.Show();
+                var ownedResult = service.Show(
+                    owner,
+                    "測試訊息",
+                    "FileBox 測試",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information,
+                    MessageBoxResult.OK);
+
+                Assert.Equal(MessageBoxResult.OK, ownedResult);
+                Assert.Equal(1, backend.UnownedCallCount);
+                Assert.Equal(1, backend.OwnedCallCount);
+                Assert.Same(owner, backend.LastOwner);
+            }
+            finally
+            {
+                owner.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void SendToFirstRunPromptService_HiddenShelf_UsesNullOwner()
+    {
+        using var directory = new TestDirectory();
+        _host.Invoke(() =>
+        {
+            var shelfWindow = new Window
+            {
+                Width = 160,
+                Height = 100,
+                WindowStyle = WindowStyle.ToolWindow,
+                ShowInTaskbar = false,
+                Opacity = 0
+            };
+            try
+            {
+                Assert.False(shelfWindow.IsVisible);
+                var settings = new SettingsService(
+                    Path.Combine(directory.Path, "settings.json"));
+                _ = settings.Load();
+                var dialogs = new RecordingFirstRunDialogService();
+                var service = new SendToFirstRunPromptService(
+                    settings,
+                    new UninstalledShortcutService(),
+                    dialogs,
+                    new SilentLogService());
+
+                var result = service.PromptIfNeeded(shelfWindow);
+
+                Assert.True(result.PromptWasShown);
+                Assert.Null(Assert.Single(dialogs.Owners));
+            }
+            finally
+            {
+                shelfWindow.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void SendToFirstRunPromptService_VisibleOwner_PassesSameOwnerToDialog()
+    {
+        using var directory = new TestDirectory();
+        _host.Invoke(() =>
+        {
+            var owner = new Window
+            {
+                Width = 160,
+                Height = 100,
+                WindowStyle = WindowStyle.ToolWindow,
+                ShowInTaskbar = false,
+                Opacity = 0
+            };
+            try
+            {
+                owner.Show();
+                PumpDispatcherFor(TimeSpan.FromMilliseconds(50));
+                Assert.True(owner.IsVisible);
+
+                var settings = new SettingsService(
+                    Path.Combine(directory.Path, "settings.json"));
+                _ = settings.Load();
+                var dialogs = new RecordingFirstRunDialogService();
+                var service = new SendToFirstRunPromptService(
+                    settings,
+                    new UninstalledShortcutService(),
+                    dialogs,
+                    new SilentLogService());
+
+                var result = service.PromptIfNeeded(owner);
+
+                Assert.True(result.PromptWasShown);
+                Assert.Same(owner, Assert.Single(dialogs.Owners));
+            }
+            finally
+            {
+                owner.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void WpfUserDialogBackend_RoutesEachOverloadToMatchingMessageBoxApi()
+    {
+        _host.Invoke(() =>
+        {
+            var api = new RecordingMessageBoxApi();
+            var backend = new WpfUserDialogBackend(api);
+
+            var unownedResult = backend.Show(
+                "測試訊息",
+                "FileBox 測試",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information,
+                MessageBoxResult.OK);
+
+            Assert.Equal(MessageBoxResult.OK, unownedResult);
+            Assert.Equal(1, api.UnownedCallCount);
+            Assert.Equal(0, api.OwnedCallCount);
+
+            var owner = new Window();
+            var ownedResult = backend.Show(
+                owner,
+                "測試訊息",
+                "FileBox 測試",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information,
+                MessageBoxResult.OK);
+
+            Assert.Equal(MessageBoxResult.OK, ownedResult);
+            Assert.Equal(1, api.UnownedCallCount);
+            Assert.Equal(1, api.OwnedCallCount);
+            Assert.Same(owner, api.LastOwner);
+        });
     }
 
     [Fact]
@@ -595,6 +778,104 @@ public sealed class UiSmokeTests : IClassFixture<WpfUiTestHost>
         public bool IsEnabled() => false;
 
         public void SetEnabled(bool enabled)
+        {
+        }
+    }
+
+    private sealed class RecordingUserDialogBackend : IUserDialogBackend
+    {
+        public int UnownedCallCount { get; private set; }
+
+        public int OwnedCallCount { get; private set; }
+
+        public Window? LastOwner { get; private set; }
+
+        public MessageBoxResult Show(
+            string message,
+            string caption,
+            MessageBoxButton button,
+            MessageBoxImage image,
+            MessageBoxResult defaultResult)
+        {
+            UnownedCallCount++;
+            return defaultResult;
+        }
+
+        public MessageBoxResult Show(
+            Window owner,
+            string message,
+            string caption,
+            MessageBoxButton button,
+            MessageBoxImage image,
+            MessageBoxResult defaultResult)
+        {
+            OwnedCallCount++;
+            LastOwner = owner;
+            return defaultResult;
+        }
+    }
+
+    private sealed class RecordingMessageBoxApi : IMessageBoxApi
+    {
+        public int UnownedCallCount { get; private set; }
+
+        public int OwnedCallCount { get; private set; }
+
+        public Window? LastOwner { get; private set; }
+
+        public MessageBoxResult Show(
+            string message,
+            string caption,
+            MessageBoxButton button,
+            MessageBoxImage image,
+            MessageBoxResult defaultResult)
+        {
+            UnownedCallCount++;
+            return defaultResult;
+        }
+
+        public MessageBoxResult Show(
+            Window owner,
+            string message,
+            string caption,
+            MessageBoxButton button,
+            MessageBoxImage image,
+            MessageBoxResult defaultResult)
+        {
+            OwnedCallCount++;
+            LastOwner = owner;
+            return defaultResult;
+        }
+    }
+
+    private sealed class RecordingFirstRunDialogService : IUserDialogService
+    {
+        public List<Window?> Owners { get; } = [];
+
+        public MessageBoxResult Show(
+            Window? owner,
+            string message,
+            string caption,
+            MessageBoxButton button,
+            MessageBoxImage image,
+            MessageBoxResult defaultResult)
+        {
+            Owners.Add(owner);
+            return MessageBoxResult.No;
+        }
+    }
+
+    private sealed class UninstalledShortcutService : ISendToShortcutService
+    {
+        public string ShortcutPath => string.Empty;
+
+        public bool IsInstalled() => false;
+
+        public void Install()
+        {
+        }
+
+        public void Remove()
         {
         }
     }

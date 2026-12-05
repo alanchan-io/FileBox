@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -205,7 +206,7 @@ public partial class ShelfWindow : Window
 
     private double CalculateExpandedHeight()
     {
-        var extraForResults = _viewModel.HasResults ? 52 : 0;
+        var extraForResults = _viewModel.HasResults ? 82 : 0;
         var desired = 278 + (_viewModel.Items.Count * 51) + extraForResults;
         return Math.Clamp(desired, 330, MaximumExpandedHeight);
     }
@@ -517,6 +518,20 @@ public partial class ShelfWindow : Window
     private void OnCollapseClick(object sender, RoutedEventArgs e)
     {
         SetExpanded(false, animate: true);
+    }
+
+    private void OnDestinationMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { ContextMenu: { } menu } button)
+        {
+            return;
+        }
+
+        menu.DataContext = DataContext;
+        menu.PlacementTarget = button;
+        menu.Placement = PlacementMode.Bottom;
+        menu.IsOpen = true;
+        e.Handled = true;
     }
 
     private void OnWindowKeyDown(object sender, KeyEventArgs e)

@@ -1,7 +1,7 @@
 # FileBox 實作報告
 
 - 日期：2026-12-05
-- 狀態：P0、DSH 四輪修正與功能 A 完成；P1 部分完成
+- 狀態：v0.2.0 S1＋S3 與首次啟動 prompt release blocker 完成；P0、DSH 四輪修正與功能 A 保持通過；P1 其他項目未擴大
 - 平台：Windows 10/11 x64
 - 目標框架：`net10.0-windows`
 - 建置環境：.NET SDK 10.0.401
@@ -22,12 +22,18 @@ dotnet build -c Debug
 dotnet test
 ```
 
-結果：121 tests、121 passed、0 failed、0 skipped。
+結果：140 tests、140 passed、0 failed、0 skipped。
 
-本輪新增 14 個 test cases：
+v0.2.0 新增 19 個 test cases：
 
-- 2 個真正 `ShelfWindow`／WPF activation regression tests。
-- 12 個 100%、150%、200% 與多螢幕／混合 DPI placement matrix cases。
+- 6 個 S1 目的地生命週期與無效路徑測試。
+- 3 個 S3「開啟目的地」測試。
+- 1 個 assembly／file metadata 版本測試。
+- 4 個首次啟動 SendTo prompt／null-owner 測試。
+- 3 個 service owner filtering／visible owner／production adapter overload 測試。
+- 2 個 production-test existing-instance precondition 測試。
+
+前一個 v0.1.0 第四輪修正已新增 14 個 cases（2 個真正 `ShelfWindow` activation tests、12 個 DPI／多螢幕 matrix cases），仍全部保留。
 
 測試不是 no-op，包含：
 
@@ -49,6 +55,193 @@ dotnet test
 - 自動 peek 與背景 Explorer polling 已移除的回歸檢查。
 - DSH 第三輪 activation stale-capture、recovery enumeration／orphan backup、未知 `--` path 判定。
 - production `--manifest` 啟動與 UIA 清單驗證。
+- S1 的 Auto／ManualOnce／Locked 狀態、失敗／取消／無效路徑邊界。
+- S3 使用實際成功目的地、全部失敗與目的地刪除邊界。
+
+## EXE release-candidate smoke（DSH 審查對象）
+
+既有 `artifacts/publish/v0.2.0/FileBox.exe` 的 timestamp 早於 owner／adapter 修正；DSH 不應直接用它判定最終 source。另已從目前 source 建立 workspace-only review artifact：
+
+```text
+artifacts/publish/v0.2.0-review/FileBox.exe
+```
+
+- FileVersion：`0.2.0.0`
+- ProductVersion：`0.2.0+0387c60dde951fbb93b906871b054009aed0818a`
+- Size：`77,750,733` bytes
+- SHA256：`43BFD2BD1AB0531F2527C66B3A1483DA6D87C2D44BA6F7C1F86CFDA43CF12577`
+- Authenticode：`NotSigned`（本版未做程式碼簽章）。
+- 以 `--add DESIGN.md README.md` 啟動後，程序保持執行；UIA 找到 `AutomationId=FileBoxShelfWindow`、class `Window`、name `FileBox 暫存架`。
+- 另以無參數啟動，程序保持執行並顯示 `FileBox 右鍵選單` 首次 SendTo prompt；沒有發生 `ArgumentNullException`／「FileBox 無法啟動」。
+- Smoke process 在驗證後立即終止；沒有回答首次 prompt，因此沒有透過該次 smoke 安裝 SendTo 或更新 `SendToPromptShown`。
+- 此 artifact 位於 `artifacts/publish`，不是 `artifacts/releases`、GitHub Release 或正式 tag。
+
+## DSH 第七／八輪 Minor：owner service、production adapter 與 test isolation
+
+狀態：已修正測試缺口；產品行為不變。
+
+### 第八輪 M1：owner 過濾移入 service
+
+- `SendToFirstRunPromptService.PromptIfNeeded(Window? shelf)` 現在自行執行 `shelf?.IsVisible == true ? shelf : null`。
+- `App.PromptForSendToOnce` 直接傳入 `_shelfWindow`，不再自行做 ternary，也沒有可直接繞過的 public owner 參數。
+- 新測試涵蓋：
+  - shelf null：dialog owner 為 null。
+  - shelf hidden：dialog owner 為 null。
+  - shelf visible：dialog owner 是同一 Window instance。
+- 若 App 把 hidden shelf 直接交給 service，service 仍會過濾；若移除 service 過濾，hidden 測試會失敗。
+
+檔案：`src/FileBox/Services/SendToFirstRunPromptService.cs:21`、`:23`；`src/FileBox/App.xaml.cs:542`；`tests/FileBox.Tests/SendToFirstRunPromptServiceTests.cs:9`；`tests/FileBox.Tests/UiSmokeTests.cs:277`、`:316`。
+
+### SendTo prompt 的可見 owner
+
+- `SendToFirstRunPromptService_VisibleOwner_PassesSameOwnerToDialog` 使用真正可見 WPF Window。
+- 驗證 `PromptIfNeeded(visibleShelf)` 傳給 `IUserDialogService.Show` 的是同一個 instance，不是 null。
+- 既有 null owner、只提示一次、已安裝跳過、Yes 安裝測試全部保留。
+
+檔案：`tests/FileBox.Tests/UiSmokeTests.cs:316`。
+
+### Production WPF adapter
+
+- `WpfUserDialogBackend` 新增 internal `IMessageBoxApi` 注入 seam；production default 仍建立真正的 `WpfMessageBoxApi`。
+- `WpfMessageBoxApi` 是唯一直接呼叫 WPF `MessageBox.Show` 的 production 實作。
+- 新測試用 fake API 驗證：
+  - 無 owner overload 只呼叫無 owner API。
+  - owner overload 只呼叫 owner API，owner instance 正確。
+- 測試不開啟 modal，也不改變使用者看到的 MessageBox 參數。
+
+檔案：`src/FileBox/Services/WpfUserDialogBackend.cs:5`、`:14`、`:52`、`:70`；`tests/FileBox.Tests/UiSmokeTests.cs:358`。
+
+### 第八輪 M2：production test 的 existing-instance precondition
+
+- 兩個 production EXE tests 在啟動前呼叫 `ProductionTestGuard.EnsureNoExistingFileBoxInstance()`。
+- Guard 使用 `Process.GetProcessesByName("FileBox")` 偵測 live instance，不檢查或操作無關 process，也**不會終止**任何 FileBox。
+- 若已有 instance，失敗訊息格式為：
+  `FileBox is already running (PID 1357, 2468); close it before running production tests.`
+- PID 會去重、排序；precondition 通過後才啟動測試用 FileBox。
+- 兩個 guard message tests 驗證多 PID 清楚診斷與空集合不報錯；既有 production `--add`／`--manifest`／125% DPI tests 保留。
+- 另以本 worker 啟動的受控 FileBox（PID 13152）實際執行 production filter：兩個 tests 都立即失敗並顯示 `FileBox is already running (PID 13152); close it before running production tests.`；測試未殺該 process，最後只由外層 smoke cleanup 終止受控 PID。
+
+檔案：`tests/FileBox.Tests/ProductionTestGuard.cs:7`、`:28`；`tests/FileBox.Tests/ProductionTestGuardTests.cs:8`、`:21`；`tests/FileBox.Tests/ProductionDpiPlacementTests.cs:23`、`:144`。
+
+### 未驗證
+
+- 真正 WPF `MessageBox` 仍是 modal，automated test 不直接顯示它；production mapping 由 internal API seam 與 service owner filtering 分層鎖定。
+- current-profile no-args production EXE prompt 已實測；隔離乾淨 profile 仍因無法安全覆寫真實 `%APPDATA%` 而未執行。
+- production tests 的 existing-instance 診斷以純 PID/message tests 驗證；沒有刻意啟動第二個 FileBox 去製造真實衝突，避免干擾使用者 process。
+
+## Release Blocker B1：首次啟動 SendTo prompt 的 null owner
+
+狀態：已修正；current-profile no-args prompt smoke 已通過，隔離 clean-profile 仍未執行。
+
+### 根因
+
+- 乾淨首次啟動時 shelf 尚未顯示，`PromptForSendToOnceAsync` 把 owner 傳成 `null`。
+- 原程式呼叫 `MessageBox.Show(Window owner, ...)`；WPF 在 `WindowInteropHelper` 建構時收到 null，拋出 `ArgumentNullException`（HRESULT `0x80004003`）。
+- 啟動例外處理因此顯示「FileBox 無法啟動」，構成 v0.1.0 起即存在的 release blocker。
+
+### 修正
+
+- 新增 `IUserDialogService`／`UserDialogService`：owner 為 null 時使用無 owner overload；owner 非 null 時才使用 owner overload。
+- `WpfUserDialogBackend` 是唯一直接呼叫 WPF `MessageBox.Show` 的 adapter；實際 overload 選擇已注入化，可用 fake backend 驗證而不開啟 modal。
+- 首次啟動流程抽成 `SendToFirstRunPromptService`；集中處理 `SendToPromptShown`、`IsInstalled`、Yes／No、安裝、settings 持久化與安裝例外。
+- shelf 隱藏時仍傳 null owner，**不會為了避開例外而強制顯示 shelf**；也不改自動彈出行為。
+- 同一個首次 prompt 方法內，安裝失敗訊息使用無 owner overload，沒有同類 null-owner 問題。
+
+檔案：
+
+- `src/FileBox/Services/IUserDialogService.cs:5`
+- `src/FileBox/Services/IUserDialogBackend.cs:5`
+- `src/FileBox/Services/UserDialogService.cs:19`
+- `src/FileBox/Services/WpfUserDialogBackend.cs:5`
+- `src/FileBox/Services/SendToFirstRunPromptService.cs:21`
+- `src/FileBox/App.xaml.cs:202`、`:534`、`:542`
+
+### 回歸測試
+
+- `UserDialogService_UsesCorrectOverloadForNullAndVisibleOwner`：null owner 走無 owner backend、不拋 `ArgumentNullException`；可見 Window 走 owner overload。
+- `PromptIfNeeded_UnpromptedAndMissing_ShowsNoOwnerPromptOnlyOnce`：`SendToPromptShown=false`、`IsInstalled=false` 時提示一次，持久化後不重複；owner 保持 null。
+- `PromptIfNeeded_AlreadyInstalled_SkipsPromptAndPersistsShown`：已安裝時不提示。
+- `PromptIfNeeded_UserAccepts_InstallsShortcut`：Yes 仍會安裝並更新狀態。
+- 所有測試使用注入 prompt／backend，不會卡在 modal MessageBox。
+
+檔案：`tests/FileBox.Tests/UiSmokeTests.cs:226`；`tests/FileBox.Tests/SendToFirstRunPromptServiceTests.cs:9`、`:42`、`:68`。
+
+### Production clean-start smoke
+
+- current profile 的 no-args production EXE 已實際啟動並顯示首次 SendTo prompt，未再出現 null-owner crash；因為沒有回答 prompt，所以沒有寫入提示狀態或安裝捷徑。
+- 真正「無 settings、無 SendTo」的隔離 clean-profile smoke 仍未執行。`Environment.GetFolderPath(ApplicationData)` 實測不受 child process 的 `APPDATA` 環境變數覆寫（仍指向 `C:\Users\alanc\AppData\Roaming`），直接隔離會需要 VM／另一個 Windows profile。
+
+## v0.2.0：S1 修改版＋S3
+
+### 版本
+
+狀態：完成。
+
+- `Version=0.2.0`、`FileVersion=0.2.0.0`、`AssemblyVersion=0.2.0.0`、`InformationalVersion=0.2.0`。
+- `CHANGELOG.md` 已新增 v0.2.0 的新功能、修正與已知限制。
+- `README.md` 已更新目的地狀態、開啟目的地與測試覆蓋說明。
+- 未建立 tag、commit、push 或 GitHub Release。
+
+檔案：`src/FileBox/FileBox.csproj:15-18`；`CHANGELOG.md:5`；`README.md:34-40`。
+
+### S1：Auto／ManualOnce／Locked 目的地狀態
+
+狀態：完成。
+
+- 新增 `DestinationSelectionState`：`Auto`、`ManualOnce`、`Locked`。
+- 初始狀態為 Auto；從「變更」手動選擇資料夾後固定進入 ManualOnce。
+- UI 文字：
+  - Auto：`送到：自動偵測目前資料夾`
+  - ManualOnce：`送到：本次：<路徑>`
+  - Locked：`送到：已鎖定：<路徑>`
+- 「變更」按鈕開啟選單，包含「跟隨目前資料夾」、「選擇資料夾…」與可勾選的「保持鎖定」。
+- ManualOnce 在至少一個項目成功且本次不是使用者取消時回到 Auto。
+- 全部失敗、全部取消、部分成功後取消時保留 ManualOnce，方便直接重試。
+- Locked 成功後保持 Locked；只有「跟隨目前資料夾」或取消勾選才回到非鎖定狀態。
+- ManualOnce／Locked 送出前會在背景驗證目的地資料夾；不存在或無法存取時顯示紅色原因並停止，不呼叫 picker 或舊 cache 當作 fallback。
+- `DestinationResolver` 的 foreground／activation capture 流程未重寫，也未恢復背景 selection polling 或自動 peek。
+
+檔案：
+
+- `src/FileBox/Models/DestinationSelectionState.cs:3`
+- `src/FileBox/ViewModels/ShelfViewModel.cs:164`、`:182`、`:498`、`:560`、`:655`、`:815`
+- `src/FileBox/Views/ShelfWindow.xaml:379`
+- `src/FileBox/Views/ShelfWindow.xaml.cs:523`
+
+測試：
+
+- ManualOnce 成功後回 Auto，下一次送出實際使用目前資料夾。
+- Locked 連續送到 B；跟隨目前資料夾後改送到 C。
+- 全部失敗、全部取消、部分成功後取消都保留 ManualOnce。
+- 手動目的地被刪除時 transfer 與 resolver fallback 均為 0 次，並顯示重新選擇原因。
+
+檔案：`tests/FileBox.Tests/ShelfDestinationStateTests.cs:10`、`:56`、`:96`、`:120`、`:143`、`:168`。
+
+### S3：開啟最近一次成功傳送的目的地
+
+狀態：完成。
+
+- 傳送開始時清除前一批成功目的地，避免「最近一次」被舊結果誤導。
+- 本次結果至少有一個成功項目時，保存本次實際使用的 destination；不使用後續 `_destinationFolder` 狀態值。
+- 結果區新增「開啟目的地」按鈕；全部失敗、目的地不存在、無法存取或目前忙碌時不可執行。
+- 目的地可用性在背景檢查，避免在 UI thread 直接探測慢速／不可用網路路徑。
+- 預設 launcher 使用 `explorer.exe` 加一個 `ArgumentList` 路徑，不自動開啟、不在傳送完成時主動搶焦點。
+- 開啟失敗有本機 log 與繁中狀態訊息，不崩潰。
+
+檔案：
+
+- `src/FileBox/Services/IExplorerLauncher.cs:5`
+- `src/FileBox/Services/ExplorerLauncher.cs:5`
+- `src/FileBox/ViewModels/ShelfViewModel.cs:517`、`:687`、`:721`
+- `src/FileBox/Views/ShelfWindow.xaml:484`
+
+測試：
+
+- 成功送到 B 後改選 C，開啟目的地仍呼叫 launcher 的 B，且只呼叫一次。
+- 全部失敗時 command disabled，不呼叫 launcher。
+- 成功後刪除目的地並刷新，command disabled；即使直接呼叫內部流程也不會啟動 Explorer。
+
+檔案：`tests/FileBox.Tests/ShelfDestinationStateTests.cs:194`、`:220`、`:248`。
 
 ## DSH 第四輪修正
 
@@ -423,13 +616,24 @@ DSH 複審時已實際用 `Ctrl+Alt+Space` 顯示與隱藏架子，且未搶走�
 - `src/FileBox/Services/TransferJournalStore.cs`
 - `src/FileBox/Services/TransferRecoveryService.cs`
 - `src/FileBox/Views/RecoveryWindow.xaml(.cs)`
+- `src/FileBox/Models/DestinationSelectionState.cs`
 - `src/FileBox/ViewModels/ShelfViewModel.cs`
 - `src/FileBox/ViewModels/AsyncRelayCommand.cs`
+- `src/FileBox/Services/IExplorerLauncher.cs`
+- `src/FileBox/Services/ExplorerLauncher.cs`
+- `src/FileBox/Services/IUserDialogService.cs`
+- `src/FileBox/Services/IUserDialogBackend.cs`
+- `src/FileBox/Services/UserDialogService.cs`
+- `src/FileBox/Services/WpfUserDialogBackend.cs`
+- `src/FileBox/Services/SendToFirstRunPromptService.cs`
 - `src/FileBox/Services/CommandLineParser.cs`
 - `src/FileBox/Services/SendToShortcutService.cs`
 - `src/FileBox/Services/WScriptShortcutWriter.cs`
 - `src/FileBox/Services/SingleInstanceService.cs`
 - `src/FileBox/Resources/Theme.xaml`
+- `src/FileBox/Views/ShelfWindow.xaml(.cs)`
+- `CHANGELOG.md`
+- `README.md`
 - `tests/FileBox.Tests/`
 
 ## 未完成與限制
@@ -437,15 +641,21 @@ DSH 複審時已實際用 `Ctrl+Alt+Space` 顯示與隱藏架子，且未搶走�
 - 100%／150%／200% 與多螢幕是 calculator／near-production matrix，不是實體切換 OS 縮放或 production HWND；125% 單螢幕有實際 HWND 量測。
 - 啟動 orphan 掃描以 pending journal 所指的目的地資料夾為範圍；不會遞迴掃描整顆磁碟。
 - 多螢幕跨次啟動位置記憶仍屬 P1；目前支援所在監視器、DPI 與顯示設定變更重新定位。
-- 完整鍵盤無障礙與 self-contained publish 未完成。
+- 完整鍵盤無障礙未完成；self-contained single-file publish 已在 workspace review artifact 驗證可啟動，但尚未放入 release archive。
 - 真實 Explorer「傳送到」GUI 點擊未完成，因為需修改工作目錄外的真實 SendTo profile；捷徑建立、COM 內容與 pipe 加入已分層實測。
 - WPF activation test 以 `RaiseEvent` 模擬 pointer-down，再由 `Window.Activate()` 執行 activation；沒有人工滑鼠移入、鍵盤 Alt+Tab 或 DPI／monitor 實體切換。
+- S1 的 Locked 狀態只存在於本次 FileBox 執行期間，不持久化到 settings.json。
+- S3 的 launcher 以注入替身驗證；automated test 沒有實際開啟本機 Explorer 做視覺複驗，離線／慢速 UNC 的實際 timeout 也未量測。
+- 首次啟動 null-owner 修正已用 injected dialog/backend、first-run coordinator 與 current-profile no-args production EXE 驗證；隔離 clean-profile smoke 因無法在不改寫使用者 `%APPDATA%` 的前提下隔離而未執行。
+- Production EXE tests 若偵測既有 FileBox 會以 PID  precondition failure 停止，不會殺使用者 process；執行前需先關閉使用中的 FileBox。
+- v0.2.0 未做最近目的地、S2、S4、S5、S7、S8，也未新增 Shell extension 或背景 Explorer polling。
 - 未建立 commit／push。
 
 ## 給 DSH 複審的重點
 
-1. 兩個 `ShelfWindow` activation tests 是否足以覆蓋 `PreviewMouseDown`、`Activated`、`Deactivated` 的真實路由與 capture 生命週期。
-2. 12 個 DPI／多螢幕 matrix cases 是否涵蓋要求的 100%／150%／200%、負座標、不同 work area 與混合 DPI。
-3. production shelf 只以 `AutomationId` 判定，無 title fallback；失敗 diagnostics 是否足以診斷 UIA／process/window 問題。
-4. `CODEX_REPORT.md` 是否清楚區分 production `--add`／`--manifest`／125% HWND 證據，以及未驗證的 100%／150%／200% production HWND 與真實 SendTo GUI。
+1. `SendToFirstRunPromptService.PromptIfNeeded(Window? shelf)` 是否在 service 內過濾 null／hidden，visible owner 是否原樣傳遞。
+2. `App.PromptForSendToOnce` 是否只傳 `_shelfWindow` 給 service，沒有重新加入可繞過過濾的 owner ternary。
+3. `ProductionTestGuard` 是否只讀取 live PID、不終止 process，且 failure message 足以讓使用者知道要關閉哪個 FileBox instance。
+4. 140 tests、S1／S3、production `--add`／`--manifest`／125% DPI 是否全部通過，且 production tests 在無既有 instance 時仍執行真正 EXE。
+5. DSH 應以 `artifacts/publish/v0.2.0-review/FileBox.exe` 與其 SHA256 審查實際 EXE；該 artifact 是 workspace review candidate，不是 GitHub Release。
 

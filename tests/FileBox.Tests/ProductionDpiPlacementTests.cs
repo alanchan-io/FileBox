@@ -20,6 +20,7 @@ public sealed class ProductionDpiPlacementTests
     [Fact]
     public void ProductionExecutable_KeepsExpandedAndCollapsedWindowInsideWorkArea()
     {
+        ProductionTestGuard.EnsureNoExistingFileBoxInstance();
         var previousDpiContext = SetThreadDpiAwarenessContext(new nint(-4));
         var repository = FindRepositoryRoot();
         var executable = Path.Combine(
@@ -140,6 +141,7 @@ public sealed class ProductionDpiPlacementTests
     [Fact]
     public void ProductionExecutable_LoadsManifestAndShowsItems()
     {
+        ProductionTestGuard.EnsureNoExistingFileBoxInstance();
         var previousDpiContext = SetThreadDpiAwarenessContext(new nint(-4));
         var repository = FindRepositoryRoot();
         var executable = Path.Combine(

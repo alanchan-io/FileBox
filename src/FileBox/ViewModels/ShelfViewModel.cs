@@ -13,11 +13,15 @@ public sealed class ShelfViewModel : ObservableObject, IDisposable
     private readonly IDestinationResolver _destinationResolver;
     private readonly ILogService _log;
     private readonly IItemIconService _iconService;
+    private readonly IExplorerLauncher _explorerLauncher;
     private readonly HashSet<string> _selectedPaths = new(StringComparer.OrdinalIgnoreCase);
     private TransferMode _mode;
     private string _statusText = "拖入檔案，或由「傳送到 FileBox」加入";
     private string? _destinationFolder;
-    private bool _destinationPickedManually;
+    private DestinationSelectionState _destinationState;
+    private string _destinationError = string.Empty;
+    private string? _lastSuccessfulDestination;
+    private bool _lastSuccessfulDestinationAvailable;
     private bool _isBusy;
     private bool _isDropHighlighted;
     private double _progressValue;
@@ -31,7 +35,8 @@ public sealed class ShelfViewModel : ObservableObject, IDisposable
         ITransferService transferService,
         IDestinationResolver destinationResolver,
         IItemIconService iconService,
-        ILogService log)
+        ILogService log,
+        IExplorerLauncher? explorerLauncher = null)
     {
         _store = store;
         _settings = settings;
@@ -39,6 +44,7 @@ public sealed class ShelfViewModel : ObservableObject, IDisposable
         _destinationResolver = destinationResolver;
         _iconService = iconService;
         _log = log;
+        _explorerLauncher = explorerLauncher ?? new ExplorerLauncher();
         _mode = settings.Current.DefaultMode;
 
         RemoveCommand = new RelayCommand<ShelfItemViewModel>(
@@ -57,6 +63,14 @@ public sealed class ShelfViewModel : ObservableObject, IDisposable
         ChooseDestinationCommand = new RelayCommand(
             ChooseDestination,
             () => !IsBusy);
+        FollowCurrentDestinationCommand = new RelayCommand(
+            FollowCurrentDestination,
+            () => !IsBusy);
+        OpenDestinationCommand = new AsyncRelayCommand(
+            OpenDestinationAsync,
+            () => CanOpenDestination,
+            "開啟目的地",
+            exception => HandleCommandException("開啟目的地", exception));
         SendCommand = new AsyncRelayCommand(
             SendAsync,
             () => _store.Count > 0 && !IsBusy,
@@ -84,6 +98,10 @@ public sealed class ShelfViewModel : ObservableObject, IDisposable
     public AsyncRelayCommand<ShelfItemViewModel> ShowLocationCommand { get; }
 
     public RelayCommand ChooseDestinationCommand { get; }
+
+    public RelayCommand FollowCurrentDestinationCommand { get; }
+
+    public AsyncRelayCommand OpenDestinationCommand { get; }
 
     public AsyncRelayCommand SendCommand { get; }
 
@@ -143,9 +161,69 @@ public sealed class ShelfViewModel : ObservableObject, IDisposable
         private set => SetProperty(ref _statusText, value);
     }
 
-    public string DestinationText => string.IsNullOrWhiteSpace(_destinationFolder)
-        ? "送到：自動偵測目前資料夾"
-        : $"送到：{_destinationFolder}";
+    public DestinationSelectionState DestinationState => _destinationState;
+
+    public string DestinationText => _destinationState switch
+    {
+        DestinationSelectionState.ManualOnce when
+            !string.IsNullOrWhiteSpace(_destinationFolder) =>
+            $"送到：本次：{_destinationFolder}",
+        DestinationSelectionState.Locked when
+            !string.IsNullOrWhiteSpace(_destinationFolder) =>
+            $"送到：已鎖定：{_destinationFolder}",
+        _ => "送到：自動偵測目前資料夾"
+    };
+
+    public string DestinationError => _destinationError;
+
+    public bool HasDestinationError =>
+        !string.IsNullOrWhiteSpace(_destinationError);
+
+    public bool IsDestinationLocked
+    {
+        get => _destinationState == DestinationSelectionState.Locked;
+        set
+        {
+            if (value)
+            {
+                if (_destinationState == DestinationSelectionState.Auto)
+                {
+                    OnPropertyChanged(nameof(IsDestinationLocked));
+                    return;
+                }
+
+                if (string.IsNullOrWhiteSpace(_destinationFolder))
+                {
+                    SetDestinationError("尚未選擇可鎖定的資料夾。");
+                    OnPropertyChanged(nameof(IsDestinationLocked));
+                    return;
+                }
+
+                SetDestinationSelection(
+                    DestinationSelectionState.Locked,
+                    _destinationFolder);
+                StatusText = "目的地已保持鎖定";
+            }
+            else if (_destinationState == DestinationSelectionState.Locked)
+            {
+                SetDestinationSelection(
+                    DestinationSelectionState.ManualOnce,
+                    _destinationFolder);
+                StatusText = "目的地改為本次有效";
+            }
+        }
+    }
+
+    public bool CanLockDestination =>
+        !IsBusy &&
+        _destinationState != DestinationSelectionState.Auto;
+
+    public string? LastSuccessfulDestination => _lastSuccessfulDestination;
+
+    public bool CanOpenDestination =>
+        !IsBusy &&
+        _lastSuccessfulDestinationAvailable &&
+        !string.IsNullOrWhiteSpace(_lastSuccessfulDestination);
 
     public string ModeDescription => Mode == TransferMode.Copy
         ? "目前模式：複製"
@@ -159,6 +237,8 @@ public sealed class ShelfViewModel : ObservableObject, IDisposable
             if (SetProperty(ref _isBusy, value))
             {
                 OnPropertyChanged(nameof(CanInteract));
+                OnPropertyChanged(nameof(CanLockDestination));
+                OnPropertyChanged(nameof(CanOpenDestination));
                 NotifyCommandStates();
             }
         }
@@ -238,18 +318,20 @@ public sealed class ShelfViewModel : ObservableObject, IDisposable
 
         _store.Clear();
         LastResults.Clear();
+        SetLastSuccessfulDestination(null, available: false);
         NotifyResultsChanged();
         StatusText = "暫存架已清空";
     }
 
     public void UpdateExplorerDestination(string? folder)
     {
-        if (_destinationPickedManually)
+        if (_destinationState != DestinationSelectionState.Auto)
         {
             return;
         }
 
         _destinationFolder = string.IsNullOrWhiteSpace(folder) ? null : folder;
+        SetDestinationError(string.Empty);
         OnPropertyChanged(nameof(DestinationText));
     }
 
@@ -272,10 +354,24 @@ public sealed class ShelfViewModel : ObservableObject, IDisposable
         }
         catch (OperationCanceledException)
         {
+            return;
         }
         catch (Exception ex)
         {
             _log.Error("重新檢查來源狀態", ex);
+        }
+
+        try
+        {
+            await RefreshLastSuccessfulDestinationAvailabilityAsync(
+                cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            _log.Error("重新檢查開啟目的地狀態", ex);
         }
     }
 
@@ -399,10 +495,54 @@ public sealed class ShelfViewModel : ObservableObject, IDisposable
             return;
         }
 
-        _destinationFolder = selected;
-        _destinationPickedManually = true;
-        OnPropertyChanged(nameof(DestinationText));
-        StatusText = "已選擇目的地資料夾";
+        SetDestinationSelection(
+            DestinationSelectionState.ManualOnce,
+            selected);
+        StatusText = "已選擇本次目的地資料夾";
+    }
+
+    private void FollowCurrentDestination()
+    {
+        if (IsBusy)
+        {
+            return;
+        }
+
+        SetDestinationSelection(
+            DestinationSelectionState.Auto,
+            folder: null);
+        StatusText = "目的地已改為跟隨目前資料夾";
+    }
+
+    internal async Task OpenDestinationAsync()
+    {
+        var destination = _lastSuccessfulDestination;
+        if (string.IsNullOrWhiteSpace(destination))
+        {
+            StatusText = "最近一次傳送沒有成功項目，無法開啟目的地。";
+            SetLastSuccessfulDestination(destination, available: false);
+            return;
+        }
+
+        var exists = await IsExistingDirectoryAsync(destination);
+        if (!exists)
+        {
+            SetLastSuccessfulDestination(destination, available: false);
+            StatusText = "上次傳送的目的地已不存在或目前無法存取。";
+            return;
+        }
+
+        SetLastSuccessfulDestination(destination, available: true);
+        try
+        {
+            _explorerLauncher.OpenFolder(destination);
+            StatusText = "已開啟上次傳送的目的地";
+        }
+        catch (Exception ex)
+        {
+            _log.Error("開啟傳送目的地", ex);
+            StatusText = "無法開啟上次傳送的目的地。";
+        }
     }
 
     internal async Task SendAsync()
@@ -417,11 +557,29 @@ public sealed class ShelfViewModel : ObservableObject, IDisposable
             .ToArray();
         var items = selectedItems.Length > 0 ? selectedItems : _store.Items.ToArray();
 
+        var destinationSelection = _destinationState;
         string? destination;
         try
         {
-            destination = _destinationResolver.ResolveDestination(
-                _destinationPickedManually ? _destinationFolder : null);
+            if (destinationSelection == DestinationSelectionState.Auto)
+            {
+                destination = _destinationResolver.ResolveDestination();
+            }
+            else
+            {
+                var selectedFolder = _destinationFolder;
+                if (string.IsNullOrWhiteSpace(selectedFolder) ||
+                    !await IsExistingDirectoryAsync(selectedFolder))
+                {
+                    const string message =
+                        "目的地資料夾不存在或目前無法存取，請重新選擇。";
+                    SetDestinationError(message);
+                    StatusText = message;
+                    return;
+                }
+
+                destination = Path.GetFullPath(selectedFolder);
+            }
         }
         catch (Exception ex)
         {
@@ -441,7 +599,9 @@ public sealed class ShelfViewModel : ObservableObject, IDisposable
         }
 
         _destinationFolder = destination;
+        SetDestinationError(string.Empty);
         OnPropertyChanged(nameof(DestinationText));
+        SetLastSuccessfulDestination(null, available: false);
 
         var transferMode = Mode;
         var keepAfterCopy = _settings.Current.KeepAfterCopy;
@@ -473,7 +633,9 @@ public sealed class ShelfViewModel : ObservableObject, IDisposable
                 result,
                 items,
                 transferMode,
-                keepAfterCopy);
+                keepAfterCopy,
+                destination,
+                destinationSelection);
         }
         catch (Exception ex)
         {
@@ -490,6 +652,95 @@ public sealed class ShelfViewModel : ObservableObject, IDisposable
         }
     }
 
+    private void SetDestinationSelection(
+        DestinationSelectionState state,
+        string? folder)
+    {
+        _destinationState = state;
+        _destinationFolder = state == DestinationSelectionState.Auto
+            ? null
+            : folder;
+        SetDestinationError(string.Empty);
+        OnPropertyChanged(nameof(DestinationState));
+        OnPropertyChanged(nameof(DestinationText));
+        OnPropertyChanged(nameof(IsDestinationLocked));
+        OnPropertyChanged(nameof(CanLockDestination));
+        NotifyCommandStates();
+    }
+
+    private void SetDestinationError(string message)
+    {
+        var normalized = message ?? string.Empty;
+        if (string.Equals(
+                _destinationError,
+                normalized,
+                StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _destinationError = normalized;
+        OnPropertyChanged(nameof(DestinationError));
+        OnPropertyChanged(nameof(HasDestinationError));
+    }
+
+    private void SetLastSuccessfulDestination(
+        string? destination,
+        bool available)
+    {
+        _lastSuccessfulDestination = destination;
+        _lastSuccessfulDestinationAvailable =
+            !string.IsNullOrWhiteSpace(destination) && available;
+        OnPropertyChanged(nameof(LastSuccessfulDestination));
+        OnPropertyChanged(nameof(CanOpenDestination));
+        OpenDestinationCommand.NotifyCanExecuteChanged();
+    }
+
+    private async Task RefreshLastSuccessfulDestinationAvailabilityAsync(
+        CancellationToken cancellationToken)
+    {
+        var destination = _lastSuccessfulDestination;
+        if (string.IsNullOrWhiteSpace(destination))
+        {
+            SetLastSuccessfulDestination(null, available: false);
+            return;
+        }
+
+        var available = await IsExistingDirectoryAsync(
+            destination,
+            cancellationToken);
+        if (string.Equals(
+                destination,
+                _lastSuccessfulDestination,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            SetLastSuccessfulDestination(destination, available);
+        }
+    }
+
+    private static Task<bool> IsExistingDirectoryAsync(
+        string path,
+        CancellationToken cancellationToken = default)
+    {
+        return Task.Run(
+            () =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    return Directory.Exists(Path.GetFullPath(path));
+                }
+                catch (Exception ex) when (
+                    ex is ArgumentException or NotSupportedException or
+                    PathTooLongException or UnauthorizedAccessException or
+                    IOException or System.Security.SecurityException)
+                {
+                    return false;
+                }
+            },
+            cancellationToken);
+    }
+
     private void OnTransferProgress(TransferProgress progress)
     {
         ProgressValue = progress.TotalCount == 0
@@ -504,7 +755,9 @@ public sealed class ShelfViewModel : ObservableObject, IDisposable
         TransferBatchResult result,
         IReadOnlyList<ShelfItem> requestedItems,
         TransferMode transferMode,
-        bool keepAfterCopy)
+        bool keepAfterCopy,
+        string destination,
+        DestinationSelectionState destinationSelection)
     {
         var resultsByPath = result.Results.ToDictionary(
             transferResult => transferResult.Item.FullPath,
@@ -556,6 +809,18 @@ public sealed class ShelfViewModel : ObservableObject, IDisposable
             if (transferMode == TransferMode.Move || !keepAfterCopy)
             {
                 _store.Remove(successful.Item.FullPath);
+            }
+        }
+
+        if (result.SuccessCount > 0)
+        {
+            SetLastSuccessfulDestination(destination, available: true);
+            if (destinationSelection == DestinationSelectionState.ManualOnce &&
+                !result.WasCanceled)
+            {
+                SetDestinationSelection(
+                    DestinationSelectionState.Auto,
+                    folder: null);
             }
         }
 
@@ -643,6 +908,8 @@ public sealed class ShelfViewModel : ObservableObject, IDisposable
         ClearCommand.NotifyCanExecuteChanged();
         ShowLocationCommand.NotifyCanExecuteChanged();
         ChooseDestinationCommand.NotifyCanExecuteChanged();
+        FollowCurrentDestinationCommand.NotifyCanExecuteChanged();
+        OpenDestinationCommand.NotifyCanExecuteChanged();
         SendCommand.NotifyCanExecuteChanged();
         CancelCommand.NotifyCanExecuteChanged();
     }

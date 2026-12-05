@@ -361,18 +361,43 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="{Binding DestinationText}"
-                               TextTrimming="CharacterEllipsis"
-                               ToolTip="{Binding DestinationText}"
-                               FontSize="11"
-                               VerticalAlignment="Center"
-                               Foreground="{StaticResource MutedTextBrush}" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding DestinationText}"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding DestinationText}"
+                                   FontSize="11"
+                                   Foreground="{StaticResource MutedTextBrush}"
+                                   AutomationProperties.AutomationId="DestinationStatusText" />
+                        <TextBlock Text="{Binding DestinationError}"
+                                   Visibility="{Binding HasDestinationError, Converter={StaticResource BoolToVisibility}}"
+                                   FontSize="10"
+                                   Margin="0,2,0,0"
+                                   Foreground="{StaticResource DangerBrush}"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
                     <Button Grid.Column="1"
-                            Content="變更"
+                            x:Name="DestinationMenuButton"
+                            Content="變更 ▾"
                             Padding="8,3"
                             FontSize="11"
-                            Command="{Binding ChooseDestinationCommand}"
-                            ToolTip="選擇其他目的地資料夾" />
+                            Click="OnDestinationMenuClick"
+                            ToolTip="變更目的地狀態"
+                            AutomationProperties.AutomationId="DestinationMenuButton">
+                        <Button.ContextMenu>
+                            <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                <MenuItem Header="跟隨目前資料夾"
+                                          Command="{Binding FollowCurrentDestinationCommand}" />
+                                <MenuItem Header="選擇資料夾…"
+                                          Command="{Binding ChooseDestinationCommand}" />
+                                <Separator />
+                                <MenuItem Header="保持鎖定"
+                                          IsCheckable="True"
+                                          IsChecked="{Binding IsDestinationLocked, Mode=TwoWay}"
+                                          IsEnabled="{Binding CanLockDestination}"
+                                          ToolTip="勾選後會持續送到此資料夾，直到選擇「跟隨目前資料夾」。" />
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
                 </Grid>
 
                 <Grid Grid.Row="5"
@@ -412,49 +437,60 @@
                           Margin="0,0,0,6"
                           FontSize="11"
                           Visibility="{Binding HasResults, Converter={StaticResource BoolToVisibility}}">
-                    <ListBox ItemsSource="{Binding LastResults}"
-                             MaxHeight="105"
-                             Background="#16212E"
-                             BorderThickness="0"
-                             Padding="5">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate>
-                                <Grid Margin="0,2">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel>
-                                        <TextBlock Text="{Binding DisplayName}"
-                                                   FontSize="11"
-                                                   TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Text="{Binding Detail}"
+                    <StackPanel>
+                        <ListBox ItemsSource="{Binding LastResults}"
+                                 MaxHeight="105"
+                                 Background="#16212E"
+                                 BorderThickness="0"
+                                 Padding="5">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,2">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding DisplayName}"
+                                                       FontSize="11"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding Detail}"
+                                                       FontSize="10"
+                                                       TextWrapping="Wrap"
+                                                       Foreground="{StaticResource MutedTextBrush}" />
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="1"
+                                                   Text="{Binding OutcomeText}"
                                                    FontSize="10"
-                                                   TextWrapping="Wrap"
-                                                   Foreground="{StaticResource MutedTextBrush}" />
-                                    </StackPanel>
-                                    <TextBlock Grid.Column="1"
-                                               Text="{Binding OutcomeText}"
-                                               FontSize="10"
-                                               Margin="8,0,0,0">
-                                        <TextBlock.Style>
-                                            <Style TargetType="{x:Type TextBlock}">
-                                                <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsSuccess}" Value="True">
-                                                        <Setter Property="Foreground" Value="#8DE6B1" />
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding IsFailure}" Value="True">
-                                                        <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
-                                </Grid>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
+                                                   Margin="8,0,0,0">
+                                            <TextBlock.Style>
+                                                <Style TargetType="{x:Type TextBlock}">
+                                                    <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsSuccess}" Value="True">
+                                                            <Setter Property="Foreground" Value="#8DE6B1" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsFailure}" Value="True">
+                                                            <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                        <Button x:Name="OpenDestinationButton"
+                                Content="開啟目的地"
+                                Command="{Binding OpenDestinationCommand}"
+                                HorizontalAlignment="Right"
+                                Padding="10,4"
+                                Margin="0,5,3,0"
+                                FontSize="10"
+                                ToolTip="在檔案總管開啟最近一次成功傳送的目的地"
+                                AutomationProperties.AutomationId="OpenDestinationButton" />
+                    </StackPanel>
                 </Expander>
 
                 <Grid Grid.Row="7" Margin="0,2,0,7">
