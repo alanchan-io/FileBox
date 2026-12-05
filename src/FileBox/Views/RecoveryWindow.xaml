@@ -1,0 +1,86 @@
+<Window x:Class="FileBox.Views.RecoveryWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="FileBox 復原提示"
+        Width="560"
+        Height="460"
+        MinWidth="500"
+        MinHeight="380"
+        WindowStartupLocation="CenterScreen"
+        Background="#FF141D27"
+        FontFamily="{StaticResource AppFont}"
+        Foreground="{StaticResource TextBrush}"
+        KeyDown="OnKeyDown">
+    <Grid Margin="22">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel>
+            <TextBlock Text="找到未完成的檔案傳送"
+                       FontSize="23"
+                       FontWeight="SemiBold" />
+            <TextBlock Text="FileBox 發現上次作業留下的備份或部分輸出。請選擇是否還原舊目的地；檔案不會被自動刪除。"
+                       Margin="0,8,0,0"
+                       TextWrapping="Wrap"
+                       Foreground="{StaticResource MutedTextBrush}" />
+        </StackPanel>
+
+        <Border Grid.Row="1"
+                Background="#43332A"
+                BorderBrush="#9A7550"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="10"
+                Margin="0,16,0,12">
+            <TextBlock Text="「還原備份」會先把目前目的地另存為 .filebox-failed-*，再放回 journal 記錄的舊項目。"
+                       TextWrapping="Wrap"
+                       Foreground="#FFFFD8A8"
+                       FontSize="11" />
+        </Border>
+
+        <ListBox x:Name="RecoveryItems"
+                 Grid.Row="2"
+                 Background="{StaticResource SurfaceRaisedBrush}"
+                 BorderBrush="#536B84"
+                 BorderThickness="1"
+                 Padding="8"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 ScrollViewer.VerticalScrollBarVisibility="Auto">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <StackPanel Margin="2,5">
+                        <TextBlock Text="{Binding DestinationPath}"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Detail}"
+                                   Margin="0,4,0,0"
+                                   FontSize="10"
+                                   TextWrapping="Wrap"
+                                   Foreground="{StaticResource MutedTextBrush}" />
+                    </StackPanel>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+
+        <StackPanel Grid.Row="3"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right"
+                    Margin="0,16,0,0">
+            <Button Content="保留目前狀態"
+                    Padding="15,7"
+                    Margin="0,0,9,0"
+                    Click="OnKeepClick" />
+            <Button x:Name="RestoreButton"
+                    Content="還原備份"
+                    Padding="18,7"
+                    Background="{StaticResource AccentSoftBrush}"
+                    BorderBrush="{StaticResource AccentBrush}"
+                    Click="OnRestoreClick" />
+        </StackPanel>
+    </Grid>
+</Window>

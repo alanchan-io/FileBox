@@ -1,0 +1,105 @@
+<Window x:Class="FileBox.Views.ConflictWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="目的地已有同名項目"
+        Width="480"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Topmost="True"
+        Background="#FF1B2430"
+        FontFamily="{StaticResource AppFont}"
+        Foreground="{StaticResource TextBrush}"
+        Loaded="OnLoaded">
+    <Border Background="{StaticResource SurfaceRaisedBrush}"
+            BorderBrush="#637C97"
+            BorderThickness="1"
+            CornerRadius="12"
+            Margin="12"
+            Padding="20">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="⚠"
+                           FontFamily="Segoe UI Emoji"
+                           FontSize="25"
+                           Foreground="{StaticResource DangerBrush}"
+                           Margin="0,0,10,0" />
+                <TextBlock Text="目的地已有同名項目"
+                           FontSize="18"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center" />
+            </StackPanel>
+
+            <TextBlock Grid.Row="1"
+                       Text="為避免資料遺失，FileBox 不會自行覆寫。請選擇處理方式。"
+                       Margin="0,14,0,16"
+                       Foreground="{StaticResource MutedTextBrush}"
+                       TextWrapping="Wrap" />
+
+            <StackPanel Grid.Row="2" Margin="0,0,0,11">
+                <TextBlock Text="來源"
+                           FontSize="11"
+                           Foreground="{StaticResource MutedTextBrush}" />
+                <TextBlock x:Name="SourceText"
+                           Margin="0,3,0,0"
+                           TextWrapping="Wrap"
+                           FontSize="12" />
+            </StackPanel>
+
+            <StackPanel Grid.Row="3" Margin="0,0,0,14">
+                <TextBlock Text="目的地"
+                           FontSize="11"
+                           Foreground="{StaticResource MutedTextBrush}" />
+                <TextBlock x:Name="DestinationText"
+                           Margin="0,3,0,0"
+                           TextWrapping="Wrap"
+                           FontSize="12" />
+            </StackPanel>
+
+            <Border Grid.Row="4"
+                    Background="#472B30"
+                    BorderBrush="#8E4A52"
+                    BorderThickness="1"
+                    CornerRadius="7"
+                    Padding="10">
+                <TextBlock Text="選擇「覆寫」時，原本的同名項目會先安全備份；若傳送失敗會嘗試還原。"
+                           FontSize="11"
+                           TextWrapping="Wrap"
+                           Foreground="#FFFFC4C4" />
+            </Border>
+
+            <StackPanel Grid.Row="5"
+                        Orientation="Horizontal"
+                        HorizontalAlignment="Right"
+                        Margin="0,18,0,0">
+                <Button Content="取消"
+                        IsCancel="True"
+                        Padding="16,6"
+                        Margin="0,0,8,0"
+                        Click="OnCancelClick" />
+                <Button x:Name="SkipButton"
+                        Content="略過"
+                        IsDefault="True"
+                        Padding="16,6"
+                        Margin="0,0,8,0"
+                        Click="OnSkipClick" />
+                <Button Content="覆寫"
+                        Padding="16,6"
+                        Background="#5A343A"
+                        BorderBrush="{StaticResource DangerBrush}"
+                        Foreground="{StaticResource DangerBrush}"
+                        Click="OnOverwriteClick" />
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>

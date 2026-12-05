@@ -1,0 +1,601 @@
+using System.Windows.Threading;
+using System.Windows.Interop;
+using System.Windows;
+using System.Windows.Input;
+using FileBox.Interop;
+using FileBox.Models;
+using FileBox.Services;
+using FileBox.ViewModels;
+using FileBox.Views;
+using Xunit.Abstractions;
+
+namespace FileBox.Tests;
+
+public sealed class UiSmokeTests : IClassFixture<WpfUiTestHost>
+{
+    private readonly ITestOutputHelper _output;
+    private readonly WpfUiTestHost _host;
+
+    public UiSmokeTests(
+        ITestOutputHelper output,
+        WpfUiTestHost host)
+    {
+        _output = output;
+        _host = host;
+    }
+
+    [Fact]
+    public void Windows_ComposeAndLayoutWithoutBindingOrXamlExceptions()
+    {
+        Exception? failure = null;
+        string? expandedMeasurement = null;
+        string? collapsedMeasurement = null;
+        var stage = "not-started";
+        using var directory = new TestDirectory();
+        _host.Invoke(() =>
+        {
+            var app = _host.Application;
+            DispatcherUnhandledExceptionEventHandler? dispatcherExceptionHandler = null;
+            dispatcherExceptionHandler = (_, args) =>
+            {
+                args.Handled = true;
+                failure ??= args.Exception;
+            };
+            app.DispatcherUnhandledException += dispatcherExceptionHandler;
+            try
+            {
+                stage = "create-services";
+                var settingsService = new SettingsService(
+                    Path.Combine(directory.Path, "settings.json"));
+                _ = settingsService.Load();
+                var store = new StagingStore();
+                var missingPath = directory.CreateFile("顯示時失效.txt");
+                _ = store.AddPaths([missingPath]);
+                File.Delete(missingPath);
+                var shelfViewModel = new ShelfViewModel(
+                    store,
+                    settingsService,
+                    new TransferService(
+                        new NoOpTransferOperation(),
+                        new SilentLogService()),
+                    new FixedDestinationResolver(),
+                    new NullIconService(),
+                    new SilentLogService());
+                var shelf = new ShelfWindow(shelfViewModel)
+                {
+                    Opacity = 0
+                };
+                stage = "shelf-show";
+                shelf.ShowExpanded();
+                shelf.UpdateLayout();
+                PumpDispatcherFor(TimeSpan.FromMilliseconds(1000));
+                Assert.True(Assert.Single(shelfViewModel.Items).IsMissing);
+                Assert.True(shelf.IsExpanded);
+                var shelfHandle = new WindowInteropHelper(shelf).Handle;
+                var extendedStyle = NativeMethods.GetWindowLongPtr(
+                    shelfHandle,
+                    NativeMethods.GwlExStyle).ToInt64();
+                Assert.NotEqual(nint.Zero, shelfHandle);
+                Assert.True((extendedStyle & NativeMethods.WsExToolWindow) != 0);
+                Assert.True((extendedStyle & NativeMethods.WsExAppWindow) == 0);
+                Assert.True(shelf.Topmost);
+                Assert.False(shelf.ShowInTaskbar);
+                Assert.False(shelf.ShowActivated);
+                Assert.True(NativeMethods.GetWindowRect(shelfHandle, out var windowRect));
+                var monitor = NativeMethods.MonitorFromWindow(
+                    shelfHandle,
+                    NativeMethods.MonitorDefaultToNearest);
+                var monitorInfo = NativeMethods.MonitorInfo.Create();
+                Assert.True(NativeMethods.GetMonitorInfo(monitor, ref monitorInfo));
+                Assert.InRange(
+                    windowRect.Left,
+                    monitorInfo.Work.Left,
+                    monitorInfo.Work.Right - (windowRect.Right - windowRect.Left));
+                Assert.True(windowRect.Right <= monitorInfo.Work.Right);
+                Assert.True(windowRect.Top >= monitorInfo.Work.Top);
+                Assert.True(windowRect.Bottom <= monitorInfo.Work.Bottom);
+                expandedMeasurement =
+                    $"dpi={NativeMethods.GetDpiForWindow(shelfHandle)}; " +
+                    $"work={monitorInfo.Work.Left},{monitorInfo.Work.Top},{monitorInfo.Work.Right},{monitorInfo.Work.Bottom}; " +
+                    $"rect={windowRect.Left},{windowRect.Top},{windowRect.Right},{windowRect.Bottom}";
+
+                shelf.HideShelf();
+                stage = "shelf-collapse";
+                shelf.CollapseShelf();
+                PumpDispatcherFor(TimeSpan.FromMilliseconds(250));
+                Assert.True(NativeMethods.GetWindowRect(shelfHandle, out var collapsedRect));
+                Assert.True(collapsedRect.Left >= monitorInfo.Work.Left);
+                Assert.True(collapsedRect.Right <= monitorInfo.Work.Right);
+                Assert.True(collapsedRect.Top >= monitorInfo.Work.Top);
+                Assert.True(collapsedRect.Bottom <= monitorInfo.Work.Bottom);
+                collapsedMeasurement =
+                    $"dpi={NativeMethods.GetDpiForWindow(shelfHandle)}; " +
+                    $"work={monitorInfo.Work.Left},{monitorInfo.Work.Top},{monitorInfo.Work.Right},{monitorInfo.Work.Bottom}; " +
+                    $"rect={collapsedRect.Left},{collapsedRect.Top},{collapsedRect.Right},{collapsedRect.Bottom}";
+
+                var settingsViewModel = new SettingsViewModel(
+                    settingsService,
+                    new FixedStartupService());
+                var settings = new SettingsWindow(settingsViewModel)
+                {
+                    Opacity = 0
+                };
+                stage = "settings-show";
+                settings.Show();
+                settings.UpdateLayout();
+                settings.Close();
+
+                var conflict = new ConflictWindow(new TransferConflict(
+                    new ShelfItem
+                    {
+                        FullPath = Path.Combine(directory.Path, "來源.txt")
+                    },
+                    Path.Combine(directory.Path, "來源.txt"),
+                    Path.Combine(directory.Path, "目的地", "來源.txt")))
+                {
+                    Opacity = 0
+                };
+                stage = "conflict-show";
+                conflict.Show();
+                conflict.UpdateLayout();
+                conflict.Close();
+
+                var backupPath = Path.Combine(
+                    directory.Path,
+                    ".檔案.txt.filebox-backup-test");
+                File.WriteAllText(backupPath, "old");
+                var journal = new TransferJournal
+                {
+                    Id = Guid.NewGuid(),
+                    SourcePath = Path.Combine(directory.Path, "來源.txt"),
+                    DestinationFolder = directory.Path,
+                    DestinationPath = Path.Combine(directory.Path, "檔案.txt"),
+                    BackupPath = backupPath,
+                    Phase = TransferJournalPhase.Transferring,
+                    UpdatedAt = DateTimeOffset.Now
+                };
+                var recovery = new RecoveryWindow(
+                [
+                    new TransferRecoveryCandidate(
+                        journal,
+                        [backupPath],
+                        [],
+                        [])
+                ])
+                {
+                    Opacity = 0
+                };
+                stage = "recovery-show";
+                recovery.Show();
+                recovery.UpdateLayout();
+                recovery.Close();
+                Assert.Equal(
+                    RecoveryDialogChoice.Close,
+                    recovery.Choice);
+                Assert.False(
+                    RecoveryDialogPolicy.ShouldAcknowledgeKeep(
+                        recovery.Choice));
+
+                PumpDispatcherFor(TimeSpan.FromMilliseconds(200));
+                stage = "close-shelf";
+                shelf.PrepareForShutdown();
+                shelf.Close();
+                shelfViewModel.Dispose();
+                stage = "completed";
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+            finally
+            {
+                app.DispatcherUnhandledException -= dispatcherExceptionHandler;
+            }
+        });
+        _output.WriteLine($"ui-stage={stage}");
+
+        Assert.Null(failure);
+        if (expandedMeasurement is not null)
+        {
+            _output.WriteLine($"expanded actual: {expandedMeasurement}");
+        }
+
+        if (collapsedMeasurement is not null)
+        {
+            _output.WriteLine($"collapsed actual: {collapsedMeasurement}");
+        }
+    }
+
+    [Fact]
+    public void ShelfWindow_PointerDownBeforeActivation_CapturesForegroundBForSend()
+    {
+        using var directory = new TestDirectory();
+        Exception? failure = null;
+        var stage = "not-started";
+        _host.Invoke(() =>
+        {
+            Window? activationHost = null;
+            ShelfWindow? shelf = null;
+            ShelfViewModel? shelfViewModel = null;
+            try
+            {
+                stage = "create-services";
+                var folderA = directory.CreateDirectory("A");
+                var folderB = directory.CreateDirectory("B");
+                var selection = new MutableExplorerSelectionService
+                {
+                    ForegroundContext = new ExplorerContext(
+                        new nint(1),
+                        folderA,
+                        [])
+                };
+                var pickerCalls = 0;
+                var resolver = new DestinationResolver(selection, _ =>
+                {
+                    pickerCalls++;
+                    return null;
+                });
+                Assert.Equal(folderA, resolver.CaptureForegroundBeforeShelf());
+
+                selection.ForegroundContext = new ExplorerContext(
+                    new nint(2),
+                    folderB,
+                    []);
+                var settingsService = new SettingsService(
+                    Path.Combine(directory.Path, "settings.json"));
+                _ = settingsService.Load();
+                var store = new StagingStore();
+                var sourcePath = directory.CreateFile("來源.txt");
+                _ = store.AddPaths([sourcePath]);
+                var transferService = new RecordingTransferService();
+                shelfViewModel = new ShelfViewModel(
+                    store,
+                    settingsService,
+                    transferService,
+                    resolver,
+                    new NullIconService(),
+                    new SilentLogService());
+                var interactionStartedCount = 0;
+                var activationClearCount = 0;
+                shelf = new ShelfWindow(shelfViewModel)
+                {
+                    Opacity = 0
+                };
+                shelf.UserInteractionStarted += (_, _) =>
+                {
+                    interactionStartedCount++;
+                    _ = resolver.CaptureForegroundBeforeShelf();
+                };
+                shelf.UserActivated += (_, _) =>
+                {
+                    activationClearCount++;
+                    resolver.ClearActivationCapture();
+                };
+                shelf.UserInteractionEnded += (_, _) =>
+                    resolver.ClearActivationCapture();
+
+                stage = "show-shelf-inactive";
+                activationHost = new Window
+                {
+                    Width = 160,
+                    Height = 100,
+                    WindowStyle = WindowStyle.ToolWindow,
+                    ShowInTaskbar = false,
+                    Opacity = 0
+                };
+                activationHost.Show();
+                activationHost.Activate();
+                Assert.True(
+                    PumpDispatcherUntil(
+                        () => activationHost.IsActive,
+                        TimeSpan.FromSeconds(3)),
+                    "啟用測試宿主花費過久。");
+                shelf.ShowExpanded();
+                shelf.UpdateLayout();
+                PumpDispatcherFor(TimeSpan.FromMilliseconds(100));
+                Assert.False(shelf.IsActive);
+
+                stage = "pointer-down-before-activation";
+                shelf.RaiseEvent(
+                    new MouseButtonEventArgs(
+                        Mouse.PrimaryDevice,
+                        Environment.TickCount,
+                        MouseButton.Left)
+                    {
+                        RoutedEvent = UIElement.PreviewMouseDownEvent
+                    });
+                Assert.Equal(1, interactionStartedCount);
+
+                stage = "activate-after-pointer-down";
+                shelf.Activate();
+                Assert.True(
+                    PumpDispatcherUntil(
+                        () => shelf.IsActive,
+                        TimeSpan.FromSeconds(3)),
+                    "暫存架未在時限內取得 activation。");
+                Assert.Equal(0, activationClearCount);
+
+                stage = "send-with-fixed-pointer";
+                selection.ForegroundContext = null;
+                shelfViewModel.SendCommand.Execute(null);
+                Assert.True(
+                    PumpDispatcherUntil(
+                        () => transferService.LastDestination is not null,
+                        TimeSpan.FromSeconds(3)),
+                    "送出流程未解析目的地。");
+                Assert.Equal(folderB, transferService.LastDestination);
+                Assert.NotEqual(folderA, transferService.LastDestination);
+                Assert.Equal(0, pickerCalls);
+                stage = "completed";
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+            finally
+            {
+                if (shelf is not null)
+                {
+                    shelf.PrepareForShutdown();
+                    shelf.Close();
+                }
+
+                shelfViewModel?.Dispose();
+                activationHost?.Close();
+            }
+        });
+
+        Assert.True(
+            failure is null,
+            $"UI activation test failed at {stage}: {failure}");
+    }
+
+    [Fact]
+    public void ShelfWindow_ActivationWithoutPointerCapture_ClearsStaleDestination()
+    {
+        using var directory = new TestDirectory();
+        Exception? failure = null;
+        var stage = "not-started";
+        _host.Invoke(() =>
+        {
+            Window? activationHost = null;
+            ShelfWindow? shelf = null;
+            ShelfViewModel? shelfViewModel = null;
+            try
+            {
+                stage = "create-services";
+                var staleFolder = directory.CreateDirectory("舊目的地");
+                var pickedFolder = directory.CreateDirectory("選擇器目的地");
+                var selection = new MutableExplorerSelectionService
+                {
+                    ForegroundContext = new ExplorerContext(
+                        new nint(1),
+                        staleFolder,
+                        [])
+                };
+                var pickerCalls = 0;
+                var resolver = new DestinationResolver(selection, _ =>
+                {
+                    pickerCalls++;
+                    return pickedFolder;
+                });
+                Assert.Equal(
+                    staleFolder,
+                    resolver.CaptureForegroundBeforeShelf());
+
+                var settingsService = new SettingsService(
+                    Path.Combine(directory.Path, "settings.json"));
+                _ = settingsService.Load();
+                var store = new StagingStore();
+                var sourcePath = directory.CreateFile("來源.txt");
+                _ = store.AddPaths([sourcePath]);
+                var transferService = new RecordingTransferService();
+                shelfViewModel = new ShelfViewModel(
+                    store,
+                    settingsService,
+                    transferService,
+                    resolver,
+                    new NullIconService(),
+                    new SilentLogService());
+                var activationClearCount = 0;
+                shelf = new ShelfWindow(shelfViewModel)
+                {
+                    Opacity = 0
+                };
+                shelf.UserActivated += (_, _) =>
+                {
+                    activationClearCount++;
+                    resolver.ClearActivationCapture();
+                };
+
+                stage = "show-and-activate-without-pointer";
+                activationHost = new Window
+                {
+                    Width = 160,
+                    Height = 100,
+                    WindowStyle = WindowStyle.ToolWindow,
+                    ShowInTaskbar = false,
+                    Opacity = 0
+                };
+                activationHost.Show();
+                activationHost.Activate();
+                Assert.True(
+                    PumpDispatcherUntil(
+                        () => activationHost.IsActive,
+                        TimeSpan.FromSeconds(3)),
+                    "啟用測試宿主花費過久。");
+                shelf.ShowExpanded();
+                shelf.UpdateLayout();
+                Assert.False(shelf.IsActive);
+                shelf.Activate();
+                Assert.True(
+                    PumpDispatcherUntil(
+                        () => shelf.IsActive,
+                        TimeSpan.FromSeconds(3)),
+                    "暫存架未在時限內取得 activation。");
+                Assert.Equal(1, activationClearCount);
+
+                stage = "send-without-current-explorer";
+                selection.ForegroundContext = null;
+                shelfViewModel.SendCommand.Execute(null);
+                Assert.True(
+                    PumpDispatcherUntil(
+                        () => transferService.LastDestination is not null,
+                        TimeSpan.FromSeconds(3)),
+                    "送出流程未解析目的地。");
+                Assert.Equal(pickedFolder, transferService.LastDestination);
+                Assert.NotEqual(staleFolder, transferService.LastDestination);
+                Assert.Equal(1, pickerCalls);
+                stage = "completed";
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+            finally
+            {
+                if (shelf is not null)
+                {
+                    shelf.PrepareForShutdown();
+                    shelf.Close();
+                }
+
+                shelfViewModel?.Dispose();
+                activationHost?.Close();
+            }
+        });
+
+        Assert.True(
+            failure is null,
+            $"UI activation test failed at {stage}: {failure}");
+    }
+
+    private static void PumpDispatcherFor(TimeSpan duration)
+    {
+        var frame = new DispatcherFrame();
+        var timer = new DispatcherTimer(
+            DispatcherPriority.ApplicationIdle)
+        {
+            Interval = duration
+        };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            frame.Continue = false;
+        };
+        timer.Start();
+        Dispatcher.PushFrame(frame);
+    }
+
+    private static bool PumpDispatcherUntil(
+        Func<bool> condition,
+        TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (!condition() && DateTime.UtcNow < deadline)
+        {
+            PumpDispatcherFor(TimeSpan.FromMilliseconds(25));
+        }
+
+        return condition();
+    }
+
+    private sealed class NoOpTransferOperation : IFileTransferOperation
+    {
+        public Task ExecuteAsync(
+            string sourcePath,
+            string destinationFolder,
+            TransferMode mode,
+            CancellationToken cancellationToken)
+        {
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class FixedDestinationResolver : IDestinationResolver
+    {
+        public string? CaptureForegroundBeforeShelf() => null;
+
+        public void ClearActivationCapture()
+        {
+        }
+
+        public string? ResolveDestination(string? preferredFolder = null)
+        {
+            return Path.GetDirectoryName(preferredFolder) ?? preferredFolder;
+        }
+
+        public string? ChooseFolder(string? initialFolder = null)
+        {
+            return initialFolder;
+        }
+    }
+
+    private sealed class RecordingTransferService : ITransferService
+    {
+        public string? LastDestination { get; private set; }
+
+        public Task<TransferBatchResult> TransferAsync(
+            IReadOnlyList<ShelfItem> items,
+            string destinationFolder,
+            TransferMode mode,
+            Func<TransferConflict, Task<TransferConflictDecision>>? resolveConflict,
+            IProgress<TransferProgress>? progress,
+            CancellationToken cancellationToken)
+        {
+            LastDestination = destinationFolder;
+            return Task.FromResult(
+                new TransferBatchResult
+                {
+                    Results = []
+                });
+        }
+    }
+
+    private sealed class MutableExplorerSelectionService :
+        IExplorerSelectionService
+    {
+        public ExplorerContext? LastExplorerContext { get; set; }
+
+        public ExplorerContext? ForegroundContext { get; set; }
+
+        public ExplorerContext? ReadForegroundSelection()
+        {
+            return ForegroundContext;
+        }
+    }
+
+    private sealed class NullIconService : IItemIconService
+    {
+        public System.Windows.Media.ImageSource? LoadIcon(
+            string fullPath,
+            bool isDirectory)
+        {
+            return null;
+        }
+    }
+
+    private sealed class SilentLogService : ILogService
+    {
+        public string LogPath => string.Empty;
+
+        public void Info(string message)
+        {
+        }
+
+        public void Error(string context, Exception exception)
+        {
+        }
+    }
+
+    private sealed class FixedStartupService : IStartupService
+    {
+        public bool HasRegistration() => false;
+
+        public bool IsEnabled() => false;
+
+        public void SetEnabled(bool enabled)
+        {
+        }
+    }
+}
