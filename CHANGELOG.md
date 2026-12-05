@@ -2,6 +2,21 @@
 
 所有版本按 `VERSIONING.md` 的 `MAJOR.MINOR.PATCH` 規則遞增；舊版本與舊 Release 不會被刪除或覆寫。
 
+## v0.2.1 — 2026-12-05
+
+Collapsed 暫存架外觀修正。
+
+### 修正
+
+- 修正 collapsed `44×104` 視窗內 `FileBox`、`拖入` 與計數 badge 被裁切的問題。
+- Collapsed pill 改用自己的小 margin，內容列改為 Auto；expanded panel 與 drag overlay 保留原本 12 DIP inset。
+- 新增 WPF layout regression，驗證 rotated text、badge 與 panel 的實際／自然尺寸。
+
+### 已知限制
+
+- 本修正維持 collapsed 外框 `44×104` DIP，placement 幾何不需變更。
+- 100%／150% production HWND 仍以 calculator matrix 覆蓋；目前 production 實測環境為 125%。
+
 ## v0.2.0 — 2026-12-05
 
 目的地狀態與傳送結果確認更新。

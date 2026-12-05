@@ -12,10 +12,10 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>FileBox</AssemblyName>
     <RootNamespace>FileBox</RootNamespace>
-    <Version>0.2.0</Version>
-    <FileVersion>0.2.0.0</FileVersion>
-    <AssemblyVersion>0.2.0.0</AssemblyVersion>
-    <InformationalVersion>0.2.0</InformationalVersion>
+    <Version>0.2.1</Version>
+    <FileVersion>0.2.1.0</FileVersion>
+    <AssemblyVersion>0.2.1.0</AssemblyVersion>
+    <InformationalVersion>0.2.1</InformationalVersion>
     <LangVersion>latest</LangVersion>
     <Deterministic>true</Deterministic>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>

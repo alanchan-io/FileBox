@@ -223,6 +223,74 @@ public sealed class UiSmokeTests : IClassFixture<WpfUiTestHost>
     }
 
     [Fact]
+    public void CollapsedShelf_RotatedTextAndBadgeFitWithinWindow()
+    {
+        using var directory = new TestDirectory();
+        string? collapsedMeasurement = null;
+        _host.Invoke(() =>
+        {
+            var settings = new SettingsService(
+                Path.Combine(directory.Path, "settings.json"));
+            _ = settings.Load();
+            var viewModel = new ShelfViewModel(
+                new StagingStore(),
+                settings,
+                new TransferService(
+                    new NoOpTransferOperation(),
+                    new SilentLogService()),
+                new FixedDestinationResolver(),
+                new NullIconService(),
+                new SilentLogService());
+            var shelf = new ShelfWindow(viewModel)
+            {
+                Opacity = 0
+            };
+            try
+            {
+                shelf.CollapseShelf();
+                shelf.UpdateLayout();
+                PumpDispatcherFor(TimeSpan.FromMilliseconds(300));
+
+                Assert.False(shelf.IsExpanded);
+                Assert.Equal(44, shelf.Width, precision: 3);
+                Assert.Equal(104, shelf.Height, precision: 3);
+                collapsedMeasurement = AssertCollapsedContentFits(shelf);
+                var collapsedHandle =
+                    new WindowInteropHelper(shelf).Handle;
+                Assert.NotEqual(nint.Zero, collapsedHandle);
+                Assert.True(
+                    NativeMethods.GetWindowRect(
+                        collapsedHandle,
+                        out var collapsedWindowRect));
+                collapsedMeasurement +=
+                    $"; hwnd={collapsedWindowRect.Right - collapsedWindowRect.Left}" +
+                    $"x{collapsedWindowRect.Bottom - collapsedWindowRect.Top}" +
+                    $"; dpi={NativeMethods.GetDpiForWindow(collapsedHandle)}";
+
+                shelf.ShowExpanded();
+                shelf.UpdateLayout();
+                PumpDispatcherFor(TimeSpan.FromMilliseconds(400));
+                Assert.True(shelf.IsExpanded);
+                Assert.True(shelf.Width > 300);
+
+                shelf.CollapseShelf();
+                shelf.UpdateLayout();
+                PumpDispatcherFor(TimeSpan.FromMilliseconds(400));
+                Assert.False(shelf.IsExpanded);
+                AssertCollapsedContentFits(shelf);
+            }
+            finally
+            {
+                shelf.PrepareForShutdown();
+                shelf.Close();
+                viewModel.Dispose();
+            }
+        });
+        Assert.NotNull(collapsedMeasurement);
+        _output.WriteLine(collapsedMeasurement);
+    }
+
+    [Fact]
     public void UserDialogService_UsesCorrectOverloadForNullAndVisibleOwner()
     {
         _host.Invoke(() =>
@@ -681,6 +749,80 @@ public sealed class UiSmokeTests : IClassFixture<WpfUiTestHost>
         }
 
         return condition();
+    }
+
+    private static string AssertCollapsedContentFits(ShelfWindow shelf)
+    {
+        shelf.UpdateLayout();
+        var panel = Assert.IsType<System.Windows.Controls.Border>(
+            shelf.FindName("CollapsedPanel"));
+        var title = Assert.IsType<System.Windows.Controls.TextBlock>(
+            shelf.FindName("CollapsedTitle"));
+        var hint = Assert.IsType<System.Windows.Controls.TextBlock>(
+            shelf.FindName("CollapsedHint"));
+        var badge = Assert.IsType<System.Windows.Controls.Border>(
+            shelf.FindName("CollapsedCountBadge"));
+        var naturalTitleHeight = MeasureNaturalRotatedTextHeight(title);
+        var naturalHintHeight = MeasureNaturalRotatedTextHeight(hint);
+        var transformedTitleHeight = MeasureTransformedHeight(title, panel);
+        var transformedHintHeight = MeasureTransformedHeight(hint, panel);
+        var badgeLayoutHeight =
+            badge.ActualHeight + badge.Margin.Top + badge.Margin.Bottom;
+
+        Assert.True(panel.ActualWidth >= 32 - 0.1);
+        Assert.True(
+            panel.ActualHeight - panel.BorderThickness.Top -
+            panel.BorderThickness.Bottom >=
+            naturalTitleHeight + badgeLayoutHeight + naturalHintHeight,
+            $"Collapsed panel is too short. panel={panel.ActualHeight}, " +
+            $"title={naturalTitleHeight}, badge={badgeLayoutHeight}, " +
+            $"hint={naturalHintHeight}.");
+        Assert.True(
+            transformedTitleHeight + 0.5 >= naturalTitleHeight,
+            $"Collapsed title is clipped. actual={transformedTitleHeight}, " +
+            $"natural={naturalTitleHeight}.");
+        Assert.True(
+            transformedHintHeight + 0.5 >= naturalHintHeight,
+            $"Collapsed hint is clipped. actual={transformedHintHeight}, " +
+            $"natural={naturalHintHeight}.");
+        return $"collapsed: window={shelf.Width}x{shelf.Height}; " +
+               $"panel={panel.ActualWidth}x{panel.ActualHeight}; " +
+               $"title={transformedTitleHeight:0.##}/{naturalTitleHeight:0.##}; " +
+               $"badge={badgeLayoutHeight:0.##}; " +
+               $"hint={transformedHintHeight:0.##}/{naturalHintHeight:0.##}";
+    }
+
+    private static double MeasureTransformedHeight(
+        FrameworkElement element,
+        System.Windows.Media.Visual ancestor)
+    {
+        var bounds = element
+            .TransformToAncestor(ancestor)
+            .TransformBounds(
+                new System.Windows.Rect(
+                    new System.Windows.Point(0, 0),
+                    element.RenderSize));
+        return bounds.Height;
+    }
+
+    private static double MeasureNaturalRotatedTextHeight(
+        System.Windows.Controls.TextBlock source)
+    {
+        var clone = new System.Windows.Controls.TextBlock
+        {
+            Text = source.Text,
+            FontFamily = source.FontFamily,
+            FontSize = source.FontSize,
+            FontStyle = source.FontStyle,
+            FontWeight = source.FontWeight,
+            FontStretch = source.FontStretch,
+            LayoutTransform =
+                new System.Windows.Media.RotateTransform(90)
+        };
+        clone.Measure(new System.Windows.Size(
+            double.PositiveInfinity,
+            double.PositiveInfinity));
+        return clone.DesiredSize.Height;
     }
 
     private sealed class NoOpTransferOperation : IFileTransferOperation

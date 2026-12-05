@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 
 namespace FileBox.Tests;
@@ -6,7 +7,10 @@ internal static class ProductionTestGuard
 {
     public static void EnsureNoExistingFileBoxInstance()
     {
-        var processes = Process.GetProcessesByName("FileBox");
+        var processes = Process
+            .GetProcesses()
+            .Where(IsFileBoxProcess)
+            .ToArray();
         try
         {
             var message = CreateExistingInstanceMessage(
@@ -37,5 +41,26 @@ internal static class ProductionTestGuard
             ? null
             : $"FileBox is already running (PID {string.Join(", ", ids)}); " +
               "close it before running production tests.";
+    }
+
+    public static bool IsFileBoxProcessName(string processName)
+    {
+        return !string.IsNullOrWhiteSpace(processName) &&
+               processName.StartsWith(
+                   "FileBox",
+                   StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsFileBoxProcess(Process process)
+    {
+        try
+        {
+            return IsFileBoxProcessName(process.ProcessName);
+        }
+        catch (Exception ex) when (
+            ex is InvalidOperationException or Win32Exception)
+        {
+            return false;
+        }
     }
 }

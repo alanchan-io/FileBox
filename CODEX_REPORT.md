@@ -1,7 +1,7 @@
 # FileBox 實作報告
 
 - 日期：2026-12-05
-- 狀態：v0.2.0 S1＋S3 與首次啟動 prompt release blocker 完成；P0、DSH 四輪修正與功能 A 保持通過；P1 其他項目未擴大
+- 狀態：v0.2.1 collapsed layout 修正完成；v0.2.0 S1＋S3、prompt blocker 與既有 P0 功能保持通過
 - 平台：Windows 10/11 x64
 - 目標框架：`net10.0-windows`
 - 建置環境：.NET SDK 10.0.401
@@ -19,12 +19,19 @@ dotnet build -c Debug
 ### 測試
 
 ```powershell
-dotnet test
+dotnet test --filter "FullyQualifiedName!~ProductionDpiPlacementTests"
 ```
 
 結果：140 tests、140 passed、0 failed、0 skipped。
 
-v0.2.0 新增 19 個 test cases：
+完整 suite 共 142 tests；目前使用者執行中的 `FileBox-v0.2.0-win-x64.exe`（PID 11708）使兩個 production EXE tests 依設計停止。完整執行的結果為 140 passed、2 precondition failures，錯誤訊息明確列出 PID，沒有殺使用者 process。關閉既有 FileBox 後預期為 142/142 passed；本輪不代替使用者終止它。
+
+v0.2.1 新增 2 個 test cases：
+
+- 1 個 collapsed WPF layout 實尺寸／自然尺寸測試。
+- 1 個 `FileBox-*` 重新命名 release process 偵測測試。
+
+v0.2.0 的 19 個 test cases：
 
 - 6 個 S1 目的地生命週期與無效路徑測試。
 - 3 個 S3「開啟目的地」測試。
@@ -57,23 +64,73 @@ v0.2.0 新增 19 個 test cases：
 - production `--manifest` 啟動與 UIA 清單驗證。
 - S1 的 Auto／ManualOnce／Locked 狀態、失敗／取消／無效路徑邊界。
 - S3 使用實際成功目的地、全部失敗與目的地刪除邊界。
+- collapsed `44×104` layout 的文字、badge 與 expanded／collapsed transition。
+
+## v0.2.1：Collapsed shelf 文字裁切修正
+
+狀態：完成。
+
+### 根因
+
+- Root Grid 的 12 DIP margin 同時套用到 expanded 與 collapsed；`44×104` collapsed window 實際只剩約 `20×80` 給 pill。
+- `CollapsedPanel` 固定 `Width=32`，舊 collapsed Grid 使用 `* / Auto / *` rows，旋轉後文字在可用高度不足時被 star rows 壓縮。
+- 舊 UI test 實測 panel height 只有 `80` DIP，但自然內容需求為 title `38.29` + badge row `32` + hint `20`，合計約 `90.29` DIP，因此會裁切。
+
+### 修正
+
+- Root Grid 移除統一 margin。
+- ExpandedPanel 與 DropOverlay 各自加回 `Margin=12`，保留原本 expanded 視覺與內容寬度。
+- CollapsedPanel 改用 `Margin=6,4`，維持可見 pill `Width=32`。
+- Collapsed content Grid 改為三個 `Auto` rows 並垂直置中，不再讓 star rows 壓縮旋轉文字。
+- Collapsed 外框仍為 `44×104` DIP；placement、hover、點擊展開與 tooltip 未改。
+
+檔案：
+
+- `src/FileBox/Views/ShelfWindow.xaml:71`
+- `src/FileBox/Views/ShelfWindow.xaml:72-94`
+- `src/FileBox/Views/ShelfWindow.xaml:138`
+- `src/FileBox/Views/ShelfWindow.xaml:543`
+
+### UI regression test
+
+- 新增 `CollapsedShelf_RotatedTextAndBadgeFitWithinWindow`。
+- 測試先驗證舊 layout 確實失敗：panel `80` DIP，需求 `90.29` DIP。
+- 修正後量測：
+  - WPF window：`44×104` DIP。
+  - Collapsed panel：`32×96` DIP。
+  - `FileBox` transformed/natural height：`38.29/38.29` DIP。
+  - Badge row：`32` DIP。
+  - `拖入` transformed/natural height：`20/20` DIP。
+  - 目前 125% DPI HWND：`55×130` physical pixels；DPI 120。
+- 測試也執行 collapsed → expanded → collapsed，兩個狀態都能正常 layout。
+
+檔案：`tests/FileBox.Tests/UiSmokeTests.cs:226`、`:754`、`:795`、`:808`。
+
+### 版本
+
+- `Version=0.2.1`
+- `FileVersion=0.2.1.0`
+- `AssemblyVersion=0.2.1.0`
+- `InformationalVersion=0.2.1`
+
+檔案：`src/FileBox/FileBox.csproj:15-18`；`CHANGELOG.md:5`。
 
 ## EXE release-candidate smoke（DSH 審查對象）
 
-既有 `artifacts/publish/v0.2.0/FileBox.exe` 的 timestamp 早於 owner／adapter 修正；DSH 不應直接用它判定最終 source。另已從目前 source 建立 workspace-only review artifact：
+既有 `artifacts/publish/v0.2.0/FileBox.exe` 不包含 v0.2.1 collapsed 修正；DSH 不應直接用它判定最終 source。另已從目前 source 建立 workspace-only review artifact：
 
 ```text
-artifacts/publish/v0.2.0-review/FileBox.exe
+artifacts/publish/v0.2.1-review/FileBox.exe
 ```
 
-- FileVersion：`0.2.0.0`
-- ProductVersion：`0.2.0+0387c60dde951fbb93b906871b054009aed0818a`
+- FileVersion：`0.2.1.0`
+- ProductVersion：`0.2.1+1b39098f2bafa5cd1cd06578b93088b6c61c4105`
 - Size：`77,750,733` bytes
-- SHA256：`43BFD2BD1AB0531F2527C66B3A1483DA6D87C2D44BA6F7C1F86CFDA43CF12577`
+- SHA256：`60374587984A72B104E9FDE073BC41CDBD7D59EB9CCB455FEF6210B8580B95C6`
 - Authenticode：`NotSigned`（本版未做程式碼簽章）。
-- 以 `--add DESIGN.md README.md` 啟動後，程序保持執行；UIA 找到 `AutomationId=FileBoxShelfWindow`、class `Window`、name `FileBox 暫存架`。
-- 另以無參數啟動，程序保持執行並顯示 `FileBox 右鍵選單` 首次 SendTo prompt；沒有發生 `ArgumentNullException`／「FileBox 無法啟動」。
-- Smoke process 在驗證後立即終止；沒有回答首次 prompt，因此沒有透過該次 smoke 安裝 SendTo 或更新 `SendToPromptShown`。
+- 目前使用者正執行 `C:\Users\alanc\Downloads\Programs\FileBox-v0.2.0-win-x64.exe`（PID 11708），single-instance mutex 會讓 v0.2.1 review EXE 立刻成為 secondary；依限制沒有終止使用者 process，因此沒有宣稱 v0.2.1 review EXE 已完成實際 program smoke。
+- v0.2.1 collapsed layout 已用真正 WPF ShelfWindow 與 HWND 量測；詳細尺寸見上一節。
+- 關閉既有 FileBox 後，DSH 應啟動此 v0.2.1 EXE，確認 collapsed pill 文字、badge 與 expanded／collapsed 切換。
 - 此 artifact 位於 `artifacts/publish`，不是 `artifacts/releases`、GitHub Release 或正式 tag。
 
 ## DSH 第七／八輪 Minor：owner service、production adapter 與 test isolation
@@ -114,20 +171,20 @@ artifacts/publish/v0.2.0-review/FileBox.exe
 ### 第八輪 M2：production test 的 existing-instance precondition
 
 - 兩個 production EXE tests 在啟動前呼叫 `ProductionTestGuard.EnsureNoExistingFileBoxInstance()`。
-- Guard 使用 `Process.GetProcessesByName("FileBox")` 偵測 live instance，不檢查或操作無關 process，也**不會終止**任何 FileBox。
+- Guard 掃描 live processes 中以 `FileBox` 開頭的 process name，包含 `FileBox-v0.2.0-win-x64` 這類 release 重新命名檔；不操作無關 process，也**不會終止**任何 FileBox。
 - 若已有 instance，失敗訊息格式為：
   `FileBox is already running (PID 1357, 2468); close it before running production tests.`
 - PID 會去重、排序；precondition 通過後才啟動測試用 FileBox。
 - 兩個 guard message tests 驗證多 PID 清楚診斷與空集合不報錯；既有 production `--add`／`--manifest`／125% DPI tests 保留。
-- 另以本 worker 啟動的受控 FileBox（PID 13152）實際執行 production filter：兩個 tests 都立即失敗並顯示 `FileBox is already running (PID 13152); close it before running production tests.`；測試未殺該 process，最後只由外層 smoke cleanup 終止受控 PID。
+- 本輪實際環境的使用者 release process `FileBox-v0.2.0-win-x64`（PID 11708）已被正確辨識；production filter 顯示 `FileBox is already running (PID 11708); close it before running production tests.`，沒有誤啟動 secondary，也沒有終止使用者 process。
 
-檔案：`tests/FileBox.Tests/ProductionTestGuard.cs:7`、`:28`；`tests/FileBox.Tests/ProductionTestGuardTests.cs:8`、`:21`；`tests/FileBox.Tests/ProductionDpiPlacementTests.cs:23`、`:144`。
+檔案：`tests/FileBox.Tests/ProductionTestGuard.cs:8`、`:32`、`:46`；`tests/FileBox.Tests/ProductionTestGuardTests.cs:8`、`:25`；`tests/FileBox.Tests/ProductionDpiPlacementTests.cs:23`、`:144`。
 
 ### 未驗證
 
 - 真正 WPF `MessageBox` 仍是 modal，automated test 不直接顯示它；production mapping 由 internal API seam 與 service owner filtering 分層鎖定。
 - current-profile no-args production EXE prompt 已實測；隔離乾淨 profile 仍因無法安全覆寫真實 `%APPDATA%` 而未執行。
-- production tests 的 existing-instance 診斷以純 PID/message tests 驗證；沒有刻意啟動第二個 FileBox 去製造真實衝突，避免干擾使用者 process。
+- production tests 的現有衝突已由使用者 release PID 11708 實測；因不能終止它，兩個 production tests 要等使用者關閉 FileBox 後才能取得 142/142 全綠。
 
 ## Release Blocker B1：首次啟動 SendTo prompt 的 null owner
 
@@ -641,21 +698,22 @@ DSH 複審時已實際用 `Ctrl+Alt+Space` 顯示與隱藏架子，且未搶走�
 - 100%／150%／200% 與多螢幕是 calculator／near-production matrix，不是實體切換 OS 縮放或 production HWND；125% 單螢幕有實際 HWND 量測。
 - 啟動 orphan 掃描以 pending journal 所指的目的地資料夾為範圍；不會遞迴掃描整顆磁碟。
 - 多螢幕跨次啟動位置記憶仍屬 P1；目前支援所在監視器、DPI 與顯示設定變更重新定位。
-- 完整鍵盤無障礙未完成；self-contained single-file publish 已在 workspace review artifact 驗證可啟動，但尚未放入 release archive。
+- 完整鍵盤無障礙未完成；v0.2.1 self-contained review artifact 已生成，但因既有 FileBox PID 11708 佔用 single-instance，尚未放入 release archive 或完成 program smoke。
 - 真實 Explorer「傳送到」GUI 點擊未完成，因為需修改工作目錄外的真實 SendTo profile；捷徑建立、COM 內容與 pipe 加入已分層實測。
 - WPF activation test 以 `RaiseEvent` 模擬 pointer-down，再由 `Window.Activate()` 執行 activation；沒有人工滑鼠移入、鍵盤 Alt+Tab 或 DPI／monitor 實體切換。
 - S1 的 Locked 狀態只存在於本次 FileBox 執行期間，不持久化到 settings.json。
 - S3 的 launcher 以注入替身驗證；automated test 沒有實際開啟本機 Explorer 做視覺複驗，離線／慢速 UNC 的實際 timeout 也未量測。
 - 首次啟動 null-owner 修正已用 injected dialog/backend、first-run coordinator 與 current-profile no-args production EXE 驗證；隔離 clean-profile smoke 因無法在不改寫使用者 `%APPDATA%` 的前提下隔離而未執行。
 - Production EXE tests 若偵測既有 FileBox 會以 PID  precondition failure 停止，不會殺使用者 process；執行前需先關閉使用中的 FileBox。
-- v0.2.0 未做最近目的地、S2、S4、S5、S7、S8，也未新增 Shell extension 或背景 Explorer polling。
+- 目前完整 suite 142 tests 中 140 passed；兩個 production tests 因使用者 FileBox PID 11708 被 precondition 正確阻擋，需關閉後重跑。
+- v0.2.1 只修 collapsed layout；未做最近目的地、S2、S4、S5、S7、S8，也未新增 Shell extension 或背景 Explorer polling。
 - 未建立 commit／push。
 
 ## 給 DSH 複審的重點
 
-1. `SendToFirstRunPromptService.PromptIfNeeded(Window? shelf)` 是否在 service 內過濾 null／hidden，visible owner 是否原樣傳遞。
-2. `App.PromptForSendToOnce` 是否只傳 `_shelfWindow` 給 service，沒有重新加入可繞過過濾的 owner ternary。
-3. `ProductionTestGuard` 是否只讀取 live PID、不終止 process，且 failure message 足以讓使用者知道要關閉哪個 FileBox instance。
-4. 140 tests、S1／S3、production `--add`／`--manifest`／125% DPI 是否全部通過，且 production tests 在無既有 instance 時仍執行真正 EXE。
-5. DSH 應以 `artifacts/publish/v0.2.0-review/FileBox.exe` 與其 SHA256 審查實際 EXE；該 artifact 是 workspace review candidate，不是 GitHub Release。
+1. Root margin 是否已正確移到 ExpandedPanel／DropOverlay，expanded 寬高、shadow、corner radius 與內部 14 DIP margin 是否維持。
+2. CollapsedPanel `32×96` arrange、三個 Auto rows 與垂直置中，是否讓 rotated title、badge、hint 都不被 parent 裁切。
+3. New UI test 是否以 transformed bounds vs natural desired height 驗證，且不依賴實體 pixel 或單一 DPI。
+4. v0.2.1 version metadata、CHANGELOG、collapsed→expanded→collapsed 回歸是否完整。
+5. 使用者關閉 FileBox PID 11708 後，DSH 應重跑完整 suite 至預期 142/142，並用 `artifacts/publish/v0.2.1-review/FileBox.exe`（SHA256 `603745…95C6`）實際確認 collapsed 外觀；目前不得殺使用者 process。
 

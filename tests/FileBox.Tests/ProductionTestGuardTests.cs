@@ -20,4 +20,16 @@ public sealed class ProductionTestGuardTests
         Assert.Null(
             ProductionTestGuard.CreateExistingInstanceMessage([]));
     }
+
+    [Fact]
+    public void RenamedReleaseExecutable_IsRecognizedAsFileBox()
+    {
+        Assert.True(
+            ProductionTestGuard.IsFileBoxProcessName("FileBox"));
+        Assert.True(
+            ProductionTestGuard.IsFileBoxProcessName(
+                "FileBox-v0.2.0-win-x64"));
+        Assert.False(
+            ProductionTestGuard.IsFileBoxProcessName("NotFileBox"));
+    }
 }
