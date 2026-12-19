@@ -7,7 +7,7 @@
 ## 已由使用者確認的決策
 
 - 版本：`0.2.0`；tag：`v0.2.0`。
-- Repo 已存在：`alanchan20121201-prog/FileBox`（Public）。
+- Repo 已存在：`alanchan-io/FileBox`（Public）。
 - 這次只新增 v0.2.0，不刪除、不覆寫 v0.1.0 的 Release、tag、EXE。
 - 發佈內容：S1 目的地狀態修改版 + S3 開啟目的地。
 
@@ -26,8 +26,8 @@
 
 ## 前置檢查
 
-1. `gh auth status` 顯示 `alanchan20121201-prog`。
-2. repo `alanchan20121201-prog/FileBox` 存在且 Public。
+1. `gh auth status` 顯示 `alanchan-io`。
+2. repo `alanchan-io/FileBox` 存在且 Public。
 3. `artifacts/releases/v0.2.0/` **不存在**；若存在，立即停止，不要覆寫。
 4. tag `v0.2.0` 不存在；Release `v0.2.0` 不存在；若存在，立即停止。
 5. `src/FileBox/FileBox.csproj` 為 `<Version>0.2.0</Version>`、`<FileVersion>0.2.0.0</FileVersion>`、`<AssemblyVersion>0.2.0.0</AssemblyVersion>`；`CHANGELOG.md` 有 v0.2.0 段落。

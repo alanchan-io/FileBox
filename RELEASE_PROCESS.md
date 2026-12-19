@@ -5,7 +5,7 @@
 - DSH 最新審查沒有 Blocker／Major。
 - 使用者已同意這次發佈。
 - 版本已按 `VERSIONING.md` bump，`CHANGELOG.md` 已更新。
-- `gh` 已登入（目前帳號：`alanchan20121201-prog`）。
+- `gh` 已登入（目前帳號：`alanchan-io`）。
 - Copilot CLI 已安裝。
 - GitHub repo 已存在，或使用者已確認要建立。
 
@@ -102,13 +102,13 @@ Get-FileHash "$archive/FileBox-$tag-win-x64.exe" -Algorithm SHA256 |
 
 - Repo 名稱（建議 `FileBox`）
 - Public 或 private（預設 private）
-- 使用哪個 GitHub 帳號（目前 `alanchan20121201-prog`）
+- 使用哪個 GitHub 帳號（目前 `alanchan-io`）
 
 建立與發佈：
 
 ```powershell
 # 首次
-gh repo create alanchan20121201-prog/FileBox --private --source . --remote origin --push
+gh repo create alanchan-io/FileBox --private --source . --remote origin --push
 
 # 每次發佈
 git add .

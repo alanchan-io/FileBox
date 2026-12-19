@@ -7,10 +7,10 @@
 ## 已由使用者確認的決策
 
 - 發佈時機：**現在發佈 v0.1.0**（MVP + 功能 A）。
-- GitHub repo：`alanchan20121201-prog/FileBox`。
+- GitHub repo：`alanchan-io/FileBox`。
 - 可見性：**Public**。
 - 版本：`0.1.0`；tag：`v0.1.0`。
-- 目前 repo 尚未建立；`gh` 已登入 `alanchan20121201-prog`。
+- 目前 repo 尚未建立；`gh` 已登入 `alanchan-io`。
 
 ## 工作目錄
 
@@ -28,10 +28,10 @@
 ## 前置檢查
 
 1. `dotnet --version` 可用。
-2. `gh auth status` 顯示 `alanchan20121201-prog`。
+2. `gh auth status` 顯示 `alanchan-io`。
 3. `artifacts/releases/v0.1.0/` **不存在**；若存在，立即停止，不要覆寫。
 4. tag `v0.1.0` 不存在；若存在，立即停止。
-5. repo `alanchan20121201-prog/FileBox` 不存在；若已存在，停止並回報，不要覆寫或強推。
+5. repo `alanchan-io/FileBox` 不存在；若已存在，停止並回報，不要覆寫或強推。
 6. `src/FileBox/FileBox.csproj` 已有 `<Version>0.1.0</Version>`、`<FileVersion>0.1.0.0</FileVersion>`、`<AssemblyVersion>0.1.0.0</AssemblyVersion>`；`CHANGELOG.md` 已有 v0.1.0 段落。若沒有，停止並回報，不要自行改產品邏輯。
 
 ## 任務
@@ -92,7 +92,7 @@ Get-FileHash "$archive/FileBox-v0.1.0-win-x64.exe" -Algorithm SHA256 |
 git init -b main
 git add .
 git commit -m "Release v0.1.0"
-gh repo create alanchan20121201-prog/FileBox --public --source . --remote origin --push
+gh repo create alanchan-io/FileBox --public --source . --remote origin --push
 git tag v0.1.0
 git push origin v0.1.0
 ```
